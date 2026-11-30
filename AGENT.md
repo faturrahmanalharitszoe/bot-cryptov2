@@ -26,11 +26,14 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
 - **Kode: lengkap dan modular.** Semua modul ada dan jalan: `storage/`, `scrapers/`,
   `features/`, `models/`, `signals/`, `execution/`, `backtest/`, `monitoring/`,
   `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
-- **Model: SUDAH DILATIH, hasilnya BURUK.** Run terakhir (Juni 2026, lihat
-  `train_output.txt`): test accuracy **~20%** — di bawah baseline "selalu
-  neutral" (~63%), macro F1 ~0.20, magnitude MAE 1.9% padahal target
-  take-profit cuma 0.5–1.2%. **Model belum punya edge. Jangan dipakai untuk
-  keputusan trading nyata.**
+- **Model: checkpoint baseline v2 (2026-12-01, CPU).** Retrain pada dataset
+  Binance 120 hari: test accuracy **0.811**, **macro-F1 0.553** (checkpoint
+  Juni: 0.204), 50 epoch, ~63 s/epoch. **Edge belum terbukti**: label
+  **90% neutral** (70.353 / 77.815 train) karena threshold ±0.8% per 60
+  menit terlalu ketat — akurasi 0.811 masih di bawah baseline "selalu
+  neutral" (~0.90). Fase 2 wajib mendesain ulang label sebelum model dipakai
+  untuk sinyal. Checkpoint lama dibackup: `ensemble_best_2026-06-18.pt`;
+  `train_output.txt` = run Juni (historis).
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
   SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari** sebagai
   konteks (disimpan untuk retrain Fase 2), sumber **Binance spot via DoH**

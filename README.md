@@ -2,8 +2,9 @@
 
 A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** deep learning model. It scrapes multi-source data (5m/15m OHLCV, order book depth, news sentiment), generates trade signals, executes them on Binance **spot and futures**, and replays the whole pipeline in an event-driven backtester.
 
-> **Status: prototype — belum layak live.** Model terakhir belum punya edge
-> (lihat [`AGENT.md`](AGENT.md) §2). Panduan kerja untuk agent: [`AGENT.md`](AGENT.md).
+> **Status: prototype — belum layak live.** Model baseline v2 (2026-12-01)
+> test macro-F1 0.553, tapi label masih 90% neutral sehingga edge belum
+> terbukti (lihat [`AGENT.md`](AGENT.md) §2). Panduan kerja untuk agent: [`AGENT.md`](AGENT.md).
 > Rencana ke depan: [`plans/roadmap.md`](plans/roadmap.md).
 
 ---

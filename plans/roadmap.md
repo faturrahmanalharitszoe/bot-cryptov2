@@ -125,12 +125,18 @@ satu pun order dikirim.**
 
 - [x] **Infra training GPU (prasyarat):** Kaggle bundle+kernel otomatis
       (`python kaggle/build_bundle.py --run`, GPU T4). Menghindari Colab
-      manual; checkpoint diunduh via `kaggle kernels output`.
-
+      manual; checkpoint diunduh via `kaggle kernels output`. **GPU butuh
+      verifikasi nomor telepon akun** — cek `kaggle/diag` sebelum training.
+- [x] **Baseline v2 retrained (2026-12-01, CPU)** pada dataset Binance 120
+      hari: test macro-F1 **0.553** (checkpoint lama 0.204). Catatan: label
+      masih **90% neutral** → akurasi 0.811 di bawah baseline 0.90;
+      redesign label wajib sebelum klaim edge.
 - [ ] Finalisasi desain label (horizon & threshold disesuaikan strategi —
       mis. 30–60 menit @5m) → lock di config, jangan diubah-ubah tiap run.
-- [ ] Retrain di **Colab GPU** (`colab_train.ipynb` sudah ada) dengan data
-      hasil Fase 1 + label yang sudah satu-kan.
+      **Blocker utama: threshold ±0.8%/60m menghasilkan 90% neutral** —
+      uji threshold lebih rendah / horizon lebih pendek / triple-barrier.
+- [ ] Retrain di GPU (Kaggle T4 setelah verifikasi telepon; fallback CPU
+      lokal atau Colab) dengan data Fase 1 + label final.
 - [ ] **Baseline comparison wajib** dan dilaporkan: always-neutral,
       momentum naif (EMA cross), buy-and-hold. Model harus beat baseline
       di **walk-forward out-of-sample**, bukan di test set hasil shuffle.
