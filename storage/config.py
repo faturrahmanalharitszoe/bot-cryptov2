@@ -8,8 +8,21 @@ that all modules can access.
 import os
 import yaml
 from pathlib import Path
-from dotenv import load_dotenv
 from typing import Any, Dict, Optional
+
+try:  # python-dotenv is optional (e.g. offline training images)
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover - fallback path
+    def load_dotenv(path=None, *args, **kwargs):  # type: ignore[misc]
+        """Minimal fallback: load KEY=VALUE lines into os.environ."""
+        env_file = Path(path) if path else None
+        if env_file and env_file.exists():
+            for line in env_file.read_text(encoding="utf-8").splitlines():
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                os.environ.setdefault(key.strip(), value.strip())
 
 
 # Project root is two levels up: storage/config.py → bot-cryptov2/

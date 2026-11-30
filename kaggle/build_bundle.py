@@ -62,6 +62,28 @@ def _add(zf: zipfile.ZipFile, path: Path) -> None:
         zf.write(path, f"bot-cryptov2/{path.relative_to(ROOT).as_posix()}")
 
 
+def _add_dir_as(zf: zipfile.ZipFile, src: Path, arc_prefix: str) -> None:
+    """Add a package directory under a custom prefix in the zip."""
+    for p in sorted(src.rglob("*")):
+        if p.is_dir() or p.name.startswith("."):
+            continue
+        if "__pycache__" in p.parts or p.suffix == ".pyc":
+            continue
+        zf.write(p, f"{arc_prefix}/{p.relative_to(src).as_posix()}")
+
+
+def _find_ta_dir() -> Path | None:
+    """Locate the pure-python `ta` package in the local venv for vendoring.
+
+    Kaggle kernels without internet cannot pip install at runtime, so `ta` is
+    vendored into the bundle and exposed via PYTHONPATH by the kernel.
+    """
+    for p in (ROOT / "venv").glob("**/site-packages/ta"):
+        if (p / "__init__.py").exists():
+            return p
+    return None
+
+
 def build_bundle() -> Path:
     DATASET_DIR.mkdir(parents=True, exist_ok=True)
     tmp = ZIP_PATH.with_suffix(".tmp")
@@ -70,6 +92,13 @@ def build_bundle() -> Path:
             _add(zf, ROOT / item)
         for item in DATA_INCLUDE:
             _add(zf, ROOT / item)
+
+        ta_dir = _find_ta_dir()
+        if ta_dir is not None:
+            _add_dir_as(zf, ta_dir, "bot-cryptov2/vendor/ta")
+            print(f"vendored: ta ({ta_dir})")
+        else:
+            print("WARNING: ta not found in venv — advanced indicators will be NaN")
     tmp.replace(ZIP_PATH)
     size_mb = ZIP_PATH.stat().st_size / 1024 / 1024
     print(f"bundle: {ZIP_PATH} ({size_mb:.1f} MB)")

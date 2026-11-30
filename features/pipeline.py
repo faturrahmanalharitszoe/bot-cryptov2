@@ -263,11 +263,11 @@ class FeaturePipeline:
 
         confidence = (trend_clarity * 0.5 + vol_factor * 0.5).clip(0, 1).fillna(0.5)
 
-        # Remove last prediction_horizon rows (no future data for labels)
-        features = features.iloc[:-prediction_horizon]
-        direction = direction.iloc[:-prediction_horizon]
-        magnitude = magnitude.iloc[:-prediction_horizon]
-        confidence = confidence.iloc[:-prediction_horizon]
+        # Remove last `horizon` rows (no future data for labels)
+        features = features.iloc[:-horizon]
+        direction = direction.iloc[:-horizon]
+        magnitude = magnitude.iloc[:-horizon]
+        confidence = confidence.iloc[:-horizon]
 
         # Drop unscaled raw features so they don't cause exploding gradients in the neural network.
         # Any feature that has a '_norm' equivalent should be dropped.

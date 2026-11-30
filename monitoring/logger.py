@@ -11,8 +11,14 @@ from pathlib import Path
 from logging.handlers import RotatingFileHandler
 from typing import Optional
 
-from rich.logging import RichHandler
-from rich.console import Console
+try:  # rich is optional (e.g. Kaggle images without internet)
+    from rich.logging import RichHandler
+    from rich.console import Console
+    _HAS_RICH = True
+except ImportError:  # pragma: no cover - fallback path
+    RichHandler = None  # type: ignore[assignment]
+    Console = None  # type: ignore[assignment]
+    _HAS_RICH = False
 
 
 # Project root
@@ -47,17 +53,24 @@ def setup_logger(
     if logger.handlers:
         return logger
 
-    # Rich terminal handler
-    rich_handler = RichHandler(
-        console=Console(stderr=True),
-        rich_tracebacks=True,
-        show_time=True,
-        show_path=False,
-    )
-    rich_handler.setLevel(getattr(logging, level.upper(), logging.INFO))
-    rich_format = logging.Formatter("%(message)s", datefmt="[%X]")
-    rich_handler.setFormatter(rich_format)
-    logger.addHandler(rich_handler)
+    # Terminal handler (rich when available, plain logging otherwise)
+    if _HAS_RICH:
+        console_handler = RichHandler(
+            console=Console(stderr=True),
+            rich_tracebacks=True,
+            show_time=True,
+            show_path=False,
+        )
+        console_format = logging.Formatter("%(message)s", datefmt="[%X]")
+    else:
+        console_handler = logging.StreamHandler(sys.stderr)
+        console_format = logging.Formatter(
+            "%(asctime)s | %(name)-20s | %(levelname)-8s | %(message)s",
+            datefmt="%Y-%m-%d %H:%M:%S",
+        )
+    console_handler.setLevel(getattr(logging, level.upper(), logging.INFO))
+    console_handler.setFormatter(console_format)
+    logger.addHandler(console_handler)
 
     # File handler (optional)
     if log_file:

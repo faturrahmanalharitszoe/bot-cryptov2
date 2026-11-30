@@ -10,6 +10,7 @@ code + parquet data). Outputs land in /kaggle/working/output:
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -38,9 +39,10 @@ def find_repo_in_input() -> Path | None:
     return None
 
 
-def run(cmd: list[str], cwd: Path | None = None) -> None:
+def run(cmd: list[str], cwd: Path | None = None,
+        env: dict[str, str] | None = None) -> None:
     print("$", " ".join(cmd), flush=True)
-    subprocess.check_call(cmd, cwd=cwd)
+    subprocess.check_call(cmd, cwd=cwd, env=env)
 
 
 def main() -> None:
@@ -61,8 +63,15 @@ def main() -> None:
 
     print("repo:", repo, flush=True)
 
-    run([sys.executable, "-m", "pip", "install", "-q", "-r",
-         str(repo / "requirements-kaggle.txt")])
+    # No pip install: the Kaggle image already ships torch/pandas/numpy/pyarrow,
+    # and `ta` is vendored in the bundle (kernels may run without internet).
+    vendor = repo / "vendor"
+    env = dict(os.environ)
+    if vendor.exists():
+        env["PYTHONPATH"] = str(vendor) + os.pathsep + env.get("PYTHONPATH", "")
+        print("vendor:", vendor, flush=True)
+    else:
+        print("WARNING: no vendored deps — ta features will be NaN", flush=True)
 
     info = subprocess.run(
         [sys.executable, "-c",
@@ -72,7 +81,7 @@ def main() -> None:
     )
     print("torch:", info.stdout.strip(), flush=True)
 
-    run([sys.executable, "main.py", "--mode", "train"], cwd=repo)
+    run([sys.executable, "main.py", "--mode", "train"], cwd=repo, env=env)
 
     out = WORK / "output"
     for rel in ("models/saved", "data/snapshots", "logs"):
