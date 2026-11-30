@@ -61,8 +61,10 @@ def setup_logger(
 
     # File handler (optional)
     if log_file:
-        LOG_DIR.mkdir(parents=True, exist_ok=True)
-        file_path = LOG_DIR / log_file if not Path(log_file).is_absolute() else Path(log_file)
+        # log_file dari config bisa relatif ke project root (mis. "logs/bot.log")
+        # atau absolute. Jangan digabung dengan LOG_DIR lagi — dulu menghasilkan
+        # logs/logs/bot.log karena config sudah memuat prefix "logs/".
+        file_path = Path(log_file) if Path(log_file).is_absolute() else PROJECT_ROOT / log_file
         file_path.parent.mkdir(parents=True, exist_ok=True)
 
         file_handler = RotatingFileHandler(
