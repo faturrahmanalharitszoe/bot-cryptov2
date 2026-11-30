@@ -42,10 +42,16 @@ def _make_features_df(n=50, close_start=100.0, trend="up"):
 class TestFilterConfig:
     def test_defaults(self):
         cfg = FilterConfig()
-        assert cfg.cooldown_minutes == 30
-        assert cfg.min_confidence == 0.70
-        assert cfg.min_magnitude == 0.005
-        assert cfg.volatility_threshold == 3.0
+        # Scalping defaults (lihat commit "Increase position size to 15% and
+        # lower confidence to 0.35" + config.yaml signal section).
+        assert cfg.cooldown_minutes == 5
+        assert cfg.min_confidence == 0.38
+        assert cfg.min_magnitude == 0.0003
+        assert cfg.volatility_threshold == 4.0
+        # Technical filters disabled by default for scalping (too slow/noisy on 5m)
+        assert cfg.trend_alignment_enabled is False
+        assert cfg.volatility_filter_enabled is False
+        assert cfg.volume_filter_enabled is False
 
     def test_custom(self):
         cfg = FilterConfig(cooldown_minutes=15, min_confidence=0.80)
@@ -103,17 +109,17 @@ class TestSignalFilter:
         assert sf.check_trend_alignment("Long", df) is True
 
     def test_trend_alignment_long_downtrend(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(trend_alignment_enabled=True))
         df = _make_features_df(trend="down")
         assert sf.check_trend_alignment("Long", df) is False
 
     def test_trend_alignment_short_downtrend(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(trend_alignment_enabled=True))
         df = _make_features_df(trend="down")
         assert sf.check_trend_alignment("Short", df) is True
 
     def test_trend_alignment_short_uptrend(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(trend_alignment_enabled=True))
         df = _make_features_df(trend="up")
         assert sf.check_trend_alignment("Short", df) is False
 
@@ -134,7 +140,7 @@ class TestSignalFilter:
         assert sf.check_volatility(df) is True
 
     def test_volatility_extreme(self):
-        cfg = FilterConfig(volatility_threshold=0.5)
+        cfg = FilterConfig(volatility_filter_enabled=True, volatility_threshold=0.5)
         sf = SignalFilter(cfg)
         df = _make_features_df()
         # Make last ATR much higher than average
@@ -154,7 +160,7 @@ class TestSignalFilter:
         assert sf.check_volume(df) is True
 
     def test_volume_low(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(volume_filter_enabled=True))
         df = _make_features_df()
         df.iloc[-1, df.columns.get_loc("volume")] = 1.0  # very low
         assert sf.check_volume(df) is False
@@ -204,7 +210,7 @@ class TestSignalFilter:
         assert "direction_neutral" in reasons
 
     def test_apply_all_rejected_low_confidence(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(min_confidence=0.70))
         passed, reasons, _ = sf.apply_all(
             symbol="BTC/USDT",
             direction="Long",
@@ -215,7 +221,7 @@ class TestSignalFilter:
         assert any("low_confidence" in r for r in reasons)
 
     def test_apply_all_rejected_low_magnitude(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(min_magnitude=0.005))
         passed, reasons, _ = sf.apply_all(
             symbol="BTC/USDT",
             direction="Long",
@@ -240,7 +246,7 @@ class TestSignalFilter:
         assert any("cooldown" in r for r in reasons)
 
     def test_apply_all_rejected_trend_misalignment(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(trend_alignment_enabled=True))
         df = _make_features_df(trend="down")
         passed, reasons, _ = sf.apply_all(
             symbol="BTC/USDT",
@@ -253,7 +259,11 @@ class TestSignalFilter:
         assert any("trend_misalignment" in r for r in reasons)
 
     def test_apply_all_multiple_rejections(self):
-        sf = SignalFilter()
+        sf = SignalFilter(FilterConfig(
+            min_confidence=0.70,
+            min_magnitude=0.005,
+            trend_alignment_enabled=True,
+        ))
         df = _make_features_df(trend="down")
         passed, reasons, _ = sf.apply_all(
             symbol="BTC/USDT",
