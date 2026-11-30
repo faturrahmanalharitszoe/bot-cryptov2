@@ -19,7 +19,10 @@ env/
 # Data (large files — don't commit)
 data/raw/
 data/features/
-data/state.json          # runtime state — ditulis tiap siklus orchestrator
+data/ohlcv/
+data/orderbook/
+# Runtime state — ditulis tiap siklus orchestrator, jangan di-commit
+data/state.json
 *.parquet
 *.db
 *.sqlite
