@@ -1,7 +1,7 @@
 {
-  "note": "Known data-source outages. QA only tolerates gaps that are fully contained in one of these windows; any other gap > 3 bars fails the gate. Data is NOT fabricated to fill these holes.",
+  "note": "Known data-source outages for the yfinance fallback. Binance (via DoH) has complete data, so these windows are normally unused. QA only tolerates gaps fully contained in one of these windows; any other gap > 3 bars fails the gate. Data is NOT fabricated to fill these holes.",
   "updated_at": "2026-11-30",
-  "source": "Yahoo Finance (yfinance). Binance and other exchange APIs were unreachable from the build network on 2026-11-30 (geo/network block), so no alternative source could backfill.",
+  "source": "Yahoo Finance (yfinance) fallback. Binance is reachable through DoH; these outages only matter if DoH or Binance fails and the scraper falls back to Yahoo.",
   "gaps": [
     {
       "pair": "*",

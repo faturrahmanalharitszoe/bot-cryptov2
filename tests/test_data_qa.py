@@ -95,6 +95,26 @@ class TestAnalyzeOHLCV:
         assert m["passed"] is False
 
 
+class TestSpanGate:
+    """Span check catches silent truncation (e.g. a shorter-history source)."""
+
+    def test_short_span_fails_when_lookback_requested(self):
+        # 100 bars of 5m ≈ 0.35 days, but 2 days were requested
+        m = analyze_ohlcv(_make_ohlcv(100), "5m", expected_days=2)
+        assert m["span_pct"] < 95
+        assert m["passed"] is False
+
+    def test_span_matching_lookback_passes(self):
+        m = analyze_ohlcv(_make_ohlcv(100), "5m", expected_days=0.35)
+        assert m["span_pct"] >= 95
+        assert m["passed"] is True
+
+    def test_no_expected_days_skips_span_check(self):
+        m = analyze_ohlcv(_make_ohlcv(100), "5m")
+        assert m["span_pct"] is None
+        assert m["passed"] is True
+
+
 # ---------------------------------------------------------------------------
 # Known-gap allowlist (documented source outages)
 # ---------------------------------------------------------------------------

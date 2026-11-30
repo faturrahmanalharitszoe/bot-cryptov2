@@ -157,6 +157,17 @@ class OHLCVScraper(BaseScraper):
         self.store = store or ParquetStore()
         self._use_yfinance = False  # set to True if Binance unreachable
 
+        # DNS over HTTPS — needed on networks that poison plain DNS for
+        # exchange hosts (Indonesia: queries to 1.1.1.1/8.8.8.8 return
+        # block-page IPs). Must be installed before probing mirrors.
+        self._doh = None
+        try:
+            from storage.config import get_config
+            from scrapers.doh import install_from_config
+            self._doh = install_from_config(get_config().scraping)
+        except Exception as e:  # don't block scraping if DoH setup fails
+            logger.warning("DoH setup failed (continuing with system DNS): %s", e)
+
         if testnet:
             logger.warning(
                 "OHLCVScraper: testnet=True — Binance testnet only has ~100 bars. "
@@ -165,7 +176,7 @@ class OHLCVScraper(BaseScraper):
             self.exchange = ccxt.binance({
                 "enableRateLimit": True,
                 "sandbox": True,
-                "options": {"defaultType": "spot"},
+                "options": {"defaultType": "spot", "fetchMarkets": ["spot"]},
             })
             return
 
@@ -195,7 +206,12 @@ class OHLCVScraper(BaseScraper):
 
         base_config = {
             "enableRateLimit": True,
-            "options": {"defaultType": "spot"},
+            "options": {
+                "defaultType": "spot",
+                # Spot only — otherwise ccxt also loads dapi/fapi markets,
+                # which adds extra hostnames outside the DoH allowlist.
+                "fetchMarkets": ["spot"],
+            },
             "timeout": 8000,
         }
 
@@ -425,10 +441,23 @@ class OHLCVScraper(BaseScraper):
                 logger.warning("Rate limited by Binance, waiting 60s")
                 time_module.sleep(60)
             except ccxt.NetworkError as e:
-                logger.error("Network error: %s — retrying with yfinance...", e)
-                # Degrade gracefully to yfinance for the rest of the session
+                logger.error("Network error: %s", e)
+                # Retry once on a fresh connection before degrading to
+                # yfinance — a single bad endpoint shouldn't poison the
+                # whole session.
+                if not getattr(self, "_reconnected", False):
+                    self._reconnected = True
+                    exchange, reachable = self._connect_mainnet()
+                    self.exchange = exchange
+                    if reachable:
+                        logger.info(
+                            "Reconnected to Binance, retrying %s %s",
+                            symbol, timeframe,
+                        )
+                        continue
+                logger.error("Falling back to yfinance for the rest of the session.")
                 self._use_yfinance = True
-                return self.scrape(symbol, timeframe, since, limit)
+                return self.scrape(symbol, timeframe, since, limit, append=append)
             except ccxt.ExchangeError as e:
                 logger.error("Exchange error: %s", e)
                 raise

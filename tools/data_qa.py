@@ -52,6 +52,7 @@ INTERVAL_MS = {
 
 MIN_COVERAGE_PCT = 95.0
 MAX_CONSECUTIVE_GAP_BARS = 3
+MIN_SPAN_PCT = 95.0  # actual data span vs requested lookback (catches truncation)
 EXTREME_RETURN_THRESHOLD = 0.15  # |return| > 15% is flagged (report only)
 
 KNOWN_GAPS_PATH = PROJECT_ROOT / "data" / "known_gaps.json"
@@ -93,6 +94,7 @@ def analyze_ohlcv(
     timeframe: str,
     known_gaps: Optional[list[dict[str, Any]]] = None,
     symbol: str = "",
+    expected_days: Optional[float] = None,
 ) -> dict[str, Any]:
     """Compute QA metrics for one OHLCV DataFrame.
 
@@ -150,6 +152,17 @@ def analyze_ohlcv(
     interval = pd.Timedelta(milliseconds=interval_ms)
     expected = int(round((end - start) / interval)) + 1
     metrics["expected_bars"] = max(expected, 0)
+
+    # Actual span vs the requested lookback (catches silent truncation when a
+    # shorter-history source such as yfinance is used).
+    span_days = ((end - start) + interval).total_seconds() / 86_400
+    metrics["span_days"] = round(span_days, 2)
+    if expected_days is not None and expected_days > 0:
+        metrics["expected_days"] = float(expected_days)
+        metrics["span_pct"] = round(100.0 * span_days / expected_days, 2)
+    else:
+        metrics["expected_days"] = None
+        metrics["span_pct"] = None
 
     unique_bars = len(valid_ts)
     metrics["coverage_pct"] = round(
@@ -220,6 +233,10 @@ def analyze_ohlcv(
         (returns.abs() > EXTREME_RETURN_THRESHOLD).fillna(False).sum()
     )
 
+    span_ok = (
+        metrics["span_pct"] is None
+        or metrics["span_pct"] >= MIN_SPAN_PCT
+    )
     metrics["passed"] = bool(
         metrics["rows"] > 0
         and metrics["coverage_pct"] >= MIN_COVERAGE_PCT
@@ -227,6 +244,7 @@ def analyze_ohlcv(
         and metrics["duplicate_timestamps"] == 0
         and metrics["invalid_price_rows"] == 0
         and metrics["negative_volume_rows"] == 0
+        and span_ok
     )
     return metrics
 
@@ -251,6 +269,10 @@ def run_qa(
     ])
     tfs = list(dict.fromkeys(tfs))
 
+    ohlcv_cfg = config.scraping.get("ohlcv", {}) or {}
+    default_days = float(ohlcv_cfg.get("history_days", 55))
+    days_by_tf = ohlcv_cfg.get("history_days_by_timeframe", {}) or {}
+
     results: list[dict[str, Any]] = []
     for symbol in pairs:
         safe = symbol.replace("/", "_").replace(":", "_")
@@ -269,7 +291,11 @@ def run_qa(
                 continue
 
             df = pd.read_parquet(path, engine="pyarrow")
-            entry.update(analyze_ohlcv(df, tf, known_gaps=known_gaps, symbol=symbol))
+            expected_days = float(days_by_tf.get(tf, default_days))
+            entry.update(analyze_ohlcv(
+                df, tf, known_gaps=known_gaps, symbol=symbol,
+                expected_days=expected_days,
+            ))
             results.append(entry)
 
     report = {
@@ -277,6 +303,7 @@ def run_qa(
         "gate": {
             "min_coverage_pct": MIN_COVERAGE_PCT,
             "max_consecutive_gap_bars": MAX_CONSECUTIVE_GAP_BARS,
+            "min_span_pct": MIN_SPAN_PCT,
             "known_gaps_file": str(known_gaps_path or KNOWN_GAPS_PATH),
             "known_gap_windows": len(known_gaps),
         },
@@ -293,21 +320,24 @@ def format_report(report: dict[str, Any]) -> str:
         "DATA QA REPORT",
         f"gate: coverage >= {gate['min_coverage_pct']}%, "
         f"unknown max gap <= {gate['max_consecutive_gap_bars']} bars, "
+        f"span >= {gate.get('min_span_pct', MIN_SPAN_PCT)}% of requested days, "
         "no duplicates, no invalid bars",
         f"known gaps allowed: {gate['known_gap_windows']} window(s) "
         f"from {gate['known_gaps_file']}",
         "",
-        f"{'PAIR':<12} {'TF':<4} {'ROWS':>7} {'COV%':>7} {'GAPS':>5} "
+        f"{'PAIR':<12} {'TF':<4} {'ROWS':>7} {'COV%':>7} {'SPAN%':>7} {'GAPS':>5} "
         f"{'MAXGAP':>7} {'KNOWN':>5} {'DUP':>4} {'INVALID':>8} {'STATUS':<8}",
     ]
     for r in report["results"]:
         if not r.get("exists", False):
             lines.append(f"{r['pair']:<12} {r['timeframe']:<4} {'-':>7} {'-':>7} "
-                         f"{'-':>5} {'-':>7} {'-':>5} {'-':>4} {'-':>8} MISSING")
+                         f"{'-':>7} {'-':>5} {'-':>7} {'-':>5} {'-':>4} {'-':>8} MISSING")
             continue
+        span = r.get("span_pct")
+        span_s = f"{span:.2f}" if span is not None else "-"
         lines.append(
             f"{r['pair']:<12} {r['timeframe']:<4} {r['rows']:>7} "
-            f"{r['coverage_pct']:>7.2f} {r['gap_count']:>5} "
+            f"{r['coverage_pct']:>7.2f} {span_s:>7} {r['gap_count']:>5} "
             f"{r['unknown_max_consecutive_gap_bars']:>7} "
             f"{len(r.get('known_gaps_applied', [])):>5} "
             f"{r['duplicate_timestamps']:>4} "

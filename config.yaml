@@ -110,13 +110,32 @@ exchange:
   slippage_pct: 0.001  # 0.1% expected slippage
 
 scraping:
+  # DNS over HTTPS — needed when the ISP poisons plain DNS for exchange hosts
+  # (queries to 1.1.1.1/8.8.8.8 get rewritten to block-page IPs). Harmless on
+  # networks without poisoning; only affects the hosts listed below.
+  doh:
+    enabled: true
+    resolver: google      # google | cloudflare
+    ttl_sec: 300
+    timeout_sec: 8
+    hosts:
+      - api.binance.com
+      - api1.binance.com
+      - api2.binance.com
+      - api3.binance.com
+      - api-gcp.binance.com
+      - fapi.binance.com
+      - dapi.binance.com
+      - papi.binance.com
+      - data-api.binance.vision
   ohlcv:
     history_days: 55       # default; yfinance 5m/15m limit is 60d — stay safely within
-    # Per-timeframe lookback (yfinance limits: 5m/15m = 60d, 1h = 730d).
-    # 4h di-resample dari 1h saat memakai yfinance.
+    # Per-timeframe lookback. Binance (via DoH) has no short history limit, so
+    # 5m/15m now cover 120 days; yfinance fallback would clamp 5m/15m to ~60d —
+    # the QA span check fails loudly in that case.
     history_days_by_timeframe:
-      5m: 55
-      15m: 55
+      5m: 120
+      15m: 120
       1h: 365
       4h: 365
     update_interval_sec: 60   # 1 minute — scalping needs fresh data

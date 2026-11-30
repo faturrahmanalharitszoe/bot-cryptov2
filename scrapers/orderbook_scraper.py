@@ -39,7 +39,15 @@ class OrderbookScraper(BaseScraper):
                 "defaultType": "spot",
             },
         }
-        
+
+        # Best-effort DoH (idempotent, shared with OHLCVScraper in-process)
+        try:
+            from storage.config import get_config
+            from scrapers.doh import install_from_config
+            install_from_config(get_config().scraping)
+        except Exception as e:
+            logger.warning("DoH setup failed (continuing with system DNS): %s", e)
+
         if testnet:
             exchange_config["sandbox"] = True
         

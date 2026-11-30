@@ -86,6 +86,15 @@ class ExchangeClient:
         self.secret = secret
         self.rate_limit = rate_limit_per_minute
 
+        # Best-effort DoH (idempotent) so ccxt can reach Binance on networks
+        # that poison plain DNS. Safe on clean networks (only listed hosts).
+        try:
+            from storage.config import get_config
+            from scrapers.doh import install_from_config
+            install_from_config(get_config().scraping)
+        except Exception as e:
+            logger.warning("DoH setup failed (continuing with system DNS): %s", e)
+
         self.spot_exchange: ccxt.binance | None = None
         self.futures_exchange: ccxt.binance | None = None
 
