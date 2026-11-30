@@ -32,11 +32,11 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   take-profit cuma 0.5–1.2%. **Model belum punya edge. Jangan dipakai untuk
   keputusan trading nyata.**
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
-  SOL, BNB, XRP, DOGE) × 5m/15m ~55 hari + 1h/4h ~365 hari sebagai konteks
-  (disimpan untuk retrain Fase 2). QA gate **24/24 PASS**; tree tunggal
-  `data/ohlcv/` (duplikat `data/raw/ohlcv` sudah dimigrasi & dihapus).
-  Gap outage Yahoo terdokumentasi di `data/known_gaps.json` — tidak diisi
-  data sintetis.
+  SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari** sebagai
+  konteks (disimpan untuk retrain Fase 2), sumber **Binance spot via DoH**
+  (USDT asli, 4h native). QA gate **24/24 PASS** (coverage & span 100%);
+  tree tunggal `data/ohlcv/`. `data/known_gaps.json` hanya relevan kalau
+  jatuh ke fallback yfinance.
 - **Live loop: pernah jalan di testnet** (Juni 2026, selalu beberapa menit
   lalu dimatikan). `data/state.json` mencatat 74 trades dengan PnL 0.0 semua
   dan durasi rata-rata <1 detik — kemungkinan besar jejak rollback
@@ -53,6 +53,10 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
 - **Fase 1 roadmap selesai (2026-11-30):** dataset bersih 6 pair, QA otomatis
   (`tools/data_qa.py`), snapshot reproducibility (`storage/snapshot.py`),
   feature pipeline deterministik (hash identik pada 2× run).
+- **DoH addendum (2026-11-30):** Binance kini reachable lewat DoH
+  (`scrapers/doh.py` + `scraping.doh` di config). Dataset direbuild dari
+  Binance: 5m/15m 120 hari (~34.6k bar/pair), USDT asli, 4h native.
+  yfinance tetap fallback. Test suite: **182 passed**.
 
 ## 3. Perintah
 
@@ -115,8 +119,9 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 | `signals/generator.py` | Prediksi → `TradeSignal` (BUY/SELL/LONG/SHORT/CLOSE/HOLD) |
 | `execution/risk_manager.py` | Sizing, SL/TP, drawdown halt — otoritas utama sebelum order |
 | `backtest/engine.py` | Simulasi bar-by-bar dengan komisi + slippage |
-| `tools/data_qa.py` | Gate data: coverage, gap, duplikat, bar invalid |
+| `tools/data_qa.py` | Gate data: coverage, gap, span, duplikat, bar invalid |
 | `storage/snapshot.py` | Snapshot config + manifest hash data per training run |
+| `scrapers/doh.py` | DoH resolver (patch `socket.getaddrinfo`) untuk host Binance |
 
 ## 5. Konvensi
 
@@ -154,12 +159,13 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
    checkpoint — makanya ada `EnsembleModel.find_latest_checkpoint()` dan
    ekstensi `.pt` bukan `.pth`. Kalau model "hilang" setelah training,
    cek quarantine Defender dulu.
-4. **Binance geo-block; fallback yfinance.** `scrapers/ohlcv_scraper.py`
-   memakai Binance mainnet dulu, lalu yfinance kalau tidak reachable (di mesin
-   build 2026-11-30: Binance + Kraken/Bybit/OKX/Coinbase semuanya diblokir).
-   Limit yfinance: 5m/15m = 60 hari, 1h = 730 hari; **4h tidak ada** →
-   di-resample dari 1h. Outage data Yahoo (bar hilang di tanggal tertentu)
-   dicatat di `data/known_gaps.json` dan dilaporkan QA — jangan diisi sintetis.
+4. **DNS poisoning ISP → pakai DoH.** Di jaringan build, query DNS biasa
+   (termasuk ke 1.1.1.1/8.8.8.8) dikembalikan ke IP blokir ISP, jadi Binance
+   tidak konek walau TCP/TLS + HTTP ke IP asli sebenarnya bisa. `scrapers/doh.py`
+   me-resolve host Binance via DoH (`scraping.doh`, default dns.google) lalu
+   patch `socket.getaddrinfo` (singleton proses). Kalau DoH gagal → fallback
+   yfinance (5m/15m ≤60 hari, 1h ≤730 hari; 4h di-resample dari 1h) dan gap
+   outage Yahoo dicatat di `data/known_gaps.json` — jangan diisi data sintetis.
 5. **Path log dobel — SUDAH DIPERBAIKI.** `monitoring/logger.py` sekarang
    menulis ke `PROJECT_ROOT / log_file` (config `logging.file: logs/bot.log`
    → `logs/bot.log`, bukan `logs/logs/bot.log`).
@@ -178,6 +184,11 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
     pipeline.** Menambahkannya sekarang mengubah jumlah fitur dan membuat
     checkpoint lama tidak cocok (`Predictor` memotong fitur ekstra secara
     buta berdasarkan urutan kolom). Aktifkan bersamaan dengan retrain Fase 2.
+11. **ccxt wajib dibatasi ke spot** (`options.fetchMarkets: ["spot"]`).
+    Tanpa itu ccxt ikut memuat market dapi/fapi (`dapi.binance.com`) yang
+    tidak ada di allowlist DoH → NetworkError → scraper jatuh ke yfinance
+    untuk seluruh sesi. DoH patch bersifat singleton proses (dipasang dari
+    OHLCV scraper, orderbook scraper, atau exchange client).
 
 ## 7. Safety (WAJIB)
 

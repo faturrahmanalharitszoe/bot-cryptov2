@@ -82,7 +82,8 @@ Hal-hal yang membuat proyek ini **gagal meski technically jalan**:
 **Tujuan: data cukup panjang, bersih, dan reproducible.**
 
 - [x] Scrape ulang penuh dengan **rebuild** (file lama ditimpa, bukan append):
-      5m/15m ~55 hari + **1h/4h ~365 hari** sebagai konteks.
+      5m/15m **120 hari** + **1h/4h 365 hari** sebagai konteks, sumber
+      **Binance spot via DoH** (USDT asli, 4h native).
 - [x] Kurangi pair 13 → **6 pair likuid** (BTC, ETH, SOL, BNB, XRP, DOGE).
 - [x] Data QA otomatis (`tools/data_qa.py`): coverage, gap, duplikat,
       bar invalid, outlier return (report-only) → `data/qa_report.json`.
@@ -105,12 +106,17 @@ Hal-hal yang membuat proyek ini **gagal meski technically jalan**:
    `trading.context_timeframes`, tetapi mengaktifkannya sekarang mengubah
    jumlah fitur dan merusak checkpoint lama (Predictor memotong kolom
    secara buta). Aktivasi dilakukan bersamaan dengan retrain Fase 2.
-2. **Sumber data: yfinance** — Binance dan exchange lain (Kraken, Bybit,
-   OKX, Coinbase) tidak reachable dari jaringan build. 4h di-resample dari
-   1h. Outage Yahoo (5m/15m 2026-11-18; 1h 2026-05-05 & 2026-07-13) tidak
-   bisa di-backfill → didokumentasikan, **tidak** diisi data sintetis.
+2. **Sumber data: Binance via DoH.** Jaringan build mem-poison DNS biasa
+   (queries ke 1.1.1.1/8.8.8.8 dikembalikan ke IP blokir ISP), tapi
+   TCP/TLS/HTTP ke IP asli Binance bisa. Solusi: `scrapers/doh.py`
+   (DoH + patch getaddrinfo, allowlist host). yfinance tetap fallback;
+   `data/known_gaps.json` hanya relevan untuk fallback itu.
 3. Gate gap dipertajam: gap >3 bar hanya gagal kalau **tidak** tercakup
-   allowlist outage. Coverage tetap ≥95%.
+   allowlist outage. Coverage tetap ≥95%. Ditambah **span gate**: span data
+   harus ≥95% dari lookback yang diminta (mendeteksi truncation diam-diam
+   saat fallback ke sumber ber-history pendek).
+4. Lookback 5m/15m dinaikkan 55 → **120 hari** setelah Binance (via DoH)
+   menghapus batas 60 hari yfinance → ~34.6k bar/pair untuk 5m.
 
 ## Fase 2 — Signal Engine MVP · ~2–4 minggu · **GOAL #1: BOT SINYAL**
 

@@ -87,6 +87,7 @@ For detailed architecture diagrams and module descriptions, see [`plans/architec
 | Component | Technology | Purpose |
 |-----------|-----------|---------|
 | Exchange API | [ccxt](https://github.com/ccxt/ccxt) | Unified Binance spot + futures interface |
+| Connectivity | DoH resolver ([dns.google](https://dns.google) / Cloudflare) | Bypass DNS poisoning ISP untuk host Binance; fallback yfinance |
 | Deep Learning | [PyTorch](https://pytorch.org/) | CNN-LSTM + Transformer ensemble model |
 | Technical Analysis | [`ta`](https://github.com/bukosabino/ta) + pandas | Advanced indicators (ADX, Aroon, Ichimoku, CCI, MFI, VWAP); core indicators dihitung manual dengan pandas |
 | Data Storage | [PyArrow](https://arrow.apache.org/) + [SQLite](https://docs.python.org/3/library/sqlite3.html) | Parquet for time-series, SQLite for sentiment/trades |
@@ -121,6 +122,7 @@ bot-cryptov2/
 │
 ├── scrapers/                  # Data collection modules
 │   ├── base_scraper.py        # Abstract base with rate limiting
+│   ├── doh.py                 # DoH resolver (bypass DNS poisoning host Binance)
 │   ├── ohlcv_scraper.py       # Binance kline scraper (5m/15m; fallback yfinance)
 │   ├── orderbook_scraper.py   # Order book depth scraper
 │   ├── sentiment_scraper.py   # News/reddit sentiment scraper
@@ -233,9 +235,9 @@ python tools/data_qa.py
 ```
 
 Scrape rebuilds a **continuous** window per pair/timeframe (file lama ditimpa,
-bukan di-append): 5m/15m ~55 hari, 1h/4h ~365 hari (4h di-resample dari 1h
-saat sumbernya Yahoo Finance). QA memeriksa coverage, gap, duplikat, dan bar
-tidak valid; exit code 1 kalau gate gagal.
+bukan di-append): 5m/15m ~120 hari, 1h/4h ~365 hari, dengan Binance sebagai
+sumber utama (via DoH) dan yfinance sebagai fallback. QA memeriksa coverage,
+gap, span lookback, duplikat, dan bar tidak valid; exit code 1 kalau gate gagal.
 
 ### 5. Train the Model
 
@@ -384,11 +386,19 @@ exchange:
 
 ```yaml
 scraping:
+  doh:                        # DNS over HTTPS untuk host Binance
+    enabled: true
+    resolver: google          # google | cloudflare
+    ttl_sec: 300
+    timeout_sec: 8
+    hosts: [api.binance.com, api1.binance.com, api2.binance.com,
+            api3.binance.com, api-gcp.binance.com, fapi.binance.com,
+            dapi.binance.com, papi.binance.com, data-api.binance.vision]
   ohlcv:
-    history_days: 55            # default; yfinance 5m/15m limit is 60d
-    history_days_by_timeframe:  # lookback per TF (1h/4h boleh lebih panjang)
-      5m: 55
-      15m: 55
+    history_days: 55            # default bila TF tidak ada di map
+    history_days_by_timeframe:  # lookback per TF (Binance tidak dibatasi 60d)
+      5m: 120
+      15m: 120
       1h: 365
       4h: 365
     update_interval_sec: 60     # Scrape every minute
@@ -510,7 +520,7 @@ python main.py --mode scrape
 ```
 
 **What it does:**
-1. Scrapes OHLCV klines for all pairs (5m/15m + 1h/4h konteks, full rebuild)
+1. Scrapes OHLCV klines for all pairs (5m/15m + 1h/4h konteks, full rebuild; Binance primary via DoH, yfinance fallback)
 2. Fetches order book snapshots
 3. Collects news sentiment from CryptoPanic/Reddit
 4. Retrieves on-chain whale alert data
@@ -524,10 +534,11 @@ python tools/data_qa.py --no-fail  # laporan saja
 ```
 
 Checks per pair/timeframe: coverage vs expected bars (≥95%), gap interior
-(maks 3 bar berturut-turut), duplikat timestamp, dan bar harga tidak valid.
-Gap dari outage sumber data yang terdokumentasi (`data/known_gaps.json`)
-dilaporkan terpisah dan tidak menggagalkan gate — data **tidak** diisi
-secara sintetis. Output: `data/qa_report.json`.
+(maks 3 bar berturut-turut), **span lookback ≥95% dari yang diminta**
+(mendeteksi sumber dengan history lebih pendek), duplikat timestamp, dan bar
+harga tidak valid. Gap dari outage sumber data yang terdokumentasi
+(`data/known_gaps.json`) dilaporkan terpisah dan tidak menggagalkan gate —
+data **tidak** diisi secara sintetis. Output: `data/qa_report.json`.
 
 ### Testnet Mode
 
@@ -830,6 +841,12 @@ pytest tests/ -v
 - Check your API keys in `.env`
 - Ensure testnet keys are untuk spot (`testnet.binance.vision`) / futures mock (`demo.binance.com`)
 - Check if Binance testnet is available (sometimes down for maintenance)
+
+**Exchange API unreachable padahal internet jalan (DNS poisoning):**
+- Gejala: `ConnectionError`/`SSLError` ke Binance; `api.binance.com` resolve ke IP milik ISP (bukan CloudFront Binance)
+- Pastikan `scraping.doh.enabled: true` dan resolver (`google`/`cloudflare`) reachable
+- Cek log saat scraper start: `DoH enabled: resolver=..., hosts=...`
+- Di jaringan bersih (mis. VPS luar negeri) DoH tetap aman — hanya host Binance yang diresolve via DoH
 
 **Model training is very slow:**
 - Install CUDA-enabled PyTorch: `pip install torch --index-url https://download.pytorch.org/whl/cu121`
