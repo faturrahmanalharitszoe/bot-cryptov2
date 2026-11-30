@@ -536,10 +536,21 @@ atau simpan di `kaggle.json` (gitignored). Output kernel berisi checkpoint
 `models/saved/*.pt`, manifest snapshot, dan log training.
 
 > **GPU butuh verifikasi nomor telepon.** Akun Kaggle yang belum diverifikasi
-> tetap bisa push kernel, tapi runtime-nya CPU (`torch.cuda.is_available()`
-> False) — kernel akan berhenti dengan pesan "GPU not available". Verifikasi
-> di Kaggle → Settings → Phone Verification, lalu push ulang. Kernel berjalan
-> tanpa internet (deps di-vendor), jadi tidak perlu enable internet.
+> tetap bisa push kernel, tapi runtime-nya **CPU** — metadata di sisi Kaggle
+> tetap menunjukkan `enable_gpu: true` + `machine_shape: NvidiaTeslaT4`, jadi
+> status metadata bukan bukti. Cek dengan kernel diagnostik:
+>
+> ```bash
+> kaggle kernels push -p kaggle/diag
+> kaggle kernels output faturahmanalul/gpu-diag -p gpu_diag_out
+> ```
+>
+> Output GPU yang sehat: `nvidia-smi` ada, `/dev/nvidia*` ada, dan
+> `torch ... cuda build: 12.x`. Kalau `nvidia-smi: not found` dan
+> `torch ...+cpu`, akun belum eligible — verifikasi nomor telepon di
+> Kaggle → Settings → Phone Verification, lalu push ulang kernel training.
+> Kernel berjalan tanpa internet (deps di-vendor), jadi tidak perlu enable
+> internet.
 
 ### Scrape Mode
 

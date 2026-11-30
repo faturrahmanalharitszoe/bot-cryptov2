@@ -207,6 +207,12 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
     https://www.kaggle.com/settings → Phone Verification. Cek juga kuota
     GPU mingguan (30 jam). Memori: `model.training.window_stride: 2`
     memangkas jumlah window jadi separuh — wajib untuk dataset 100k+ window.
+13. **Cek GPU sebelum percaya metadata.** Metadata Kaggle bisa menampilkan
+    `enable_gpu: true` + `machine_shape: NvidiaTeslaT4` padahal runtime-nya
+    CPU. Bukti diagnostik (`kaggle/diag/gpu_diag.py`): `nvidia-smi` not found,
+    `/dev/nvidia*` tidak ada, `torch ...+cpu`. Artinya akun belum eligible
+    (verifikasi telepon / kuota). Jalankan `kaggle kernels push -p kaggle/diag`
+    lalu cek output sebelum menjalankan kernel training.
 
 ## 7. Safety (WAJIB)
 
