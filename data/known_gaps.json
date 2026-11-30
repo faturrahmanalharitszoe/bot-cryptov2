@@ -1,0 +1,42 @@
+{
+  "note": "Known data-source outages. QA only tolerates gaps that are fully contained in one of these windows; any other gap > 3 bars fails the gate. Data is NOT fabricated to fill these holes.",
+  "updated_at": "2026-11-30",
+  "source": "Yahoo Finance (yfinance). Binance and other exchange APIs were unreachable from the build network on 2026-11-30 (geo/network block), so no alternative source could backfill.",
+  "gaps": [
+    {
+      "pair": "*",
+      "timeframe": "5m",
+      "start": "2026-11-18T21:45:00",
+      "end": "2026-11-18T23:55:00",
+      "reason": "yfinance intraday outage (last bar 21:40, resumes 00:00 next day). Re-fetch of the window returns no bars."
+    },
+    {
+      "pair": "*",
+      "timeframe": "15m",
+      "start": "2026-11-18T21:45:00",
+      "end": "2026-11-18T23:45:00",
+      "reason": "yfinance intraday outage (same window as 5m)."
+    },
+    {
+      "pair": "*",
+      "timeframe": "1h",
+      "start": "2026-05-05T12:00:00",
+      "end": "2026-05-05T23:00:00",
+      "reason": "yfinance 1h outage (last bar 11:00, resumes 00:00 next day)."
+    },
+    {
+      "pair": "*",
+      "timeframe": "1h",
+      "start": "2026-07-13T03:00:00",
+      "end": "2026-07-13T23:00:00",
+      "reason": "yfinance 1h outage (last bar 02:00, resumes 00:00 next day)."
+    },
+    {
+      "pair": "*",
+      "timeframe": "4h",
+      "start": "2026-07-13T04:00:00",
+      "end": "2026-07-13T20:00:00",
+      "reason": "Derived from the 1h outage on 2026-07-13 (4h bars are resampled from 1h)."
+    }
+  ]
+}

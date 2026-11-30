@@ -259,6 +259,11 @@ def run_train(config: Config, logger) -> None:
     store = ParquetStore(config.storage.get("data_dir", "data"))
     pipeline = FeaturePipeline(parquet_store=store, base_timeframe=base_timeframe)
 
+    # Snapshot data + config for reproducibility (Fase 1 roadmap).
+    from storage.snapshot import create_snapshot
+    snapshot_dir = create_snapshot(config, store)
+    logger.info("Data snapshot: %s", snapshot_dir)
+
     # Columns to exclude from model input (raw OHLCV + timestamp)
     skip_cols = {"timestamp", "open", "high", "low", "close", "volume"}
 
@@ -391,15 +396,21 @@ def run_scrape(config: Config, logger) -> None:
     logger.info("MODE: DATA SCRAPING")
     logger.info("=" * 60)
 
-    from datetime import datetime, timedelta
+    from datetime import datetime, timedelta, timezone
     from storage.parquet_store import ParquetStore
     from storage.sqlite_store import SQLiteStore
     from scrapers.ohlcv_scraper import OHLCVScraper
     from scrapers.sentiment_scraper import SentimentScraper
 
     pairs = config.trading.get("pairs", ["BTC/USDT"])
-    timeframes = config.trading.get("timeframes", ["1h"])
-    history_days = config.scraping.get("ohlcv", {}).get("history_days", 90)
+    signal_timeframes = config.trading.get("timeframes", ["5m", "15m"])
+    context_timeframes = config.trading.get("context_timeframes", [])
+    # Base + konteks, tanpa duplikat. Konteks disimpan untuk fitur saat retrain.
+    all_timeframes = list(dict.fromkeys([*signal_timeframes, *context_timeframes]))
+
+    ohlcv_cfg = config.scraping.get("ohlcv", {})
+    history_days = ohlcv_cfg.get("history_days", 55)
+    history_by_tf = ohlcv_cfg.get("history_days_by_timeframe", {})
 
     store = ParquetStore(config.storage.get("data_dir", "data"))
     db = SQLiteStore()  # uses default path: data/raw/sentiment/bot_data.db
@@ -408,23 +419,29 @@ def run_scrape(config: Config, logger) -> None:
     bars_per_day = {"1m": 1440, "3m": 480, "5m": 288, "15m": 96, "30m": 48,
                     "1h": 24, "2h": 12, "4h": 6, "6h": 4, "8h": 3, "12h": 2, "1d": 1}
 
-    # OHLCV scraping — use mainnet public API (no key required)
-    # The since= parameter ensures a full history_days window is fetched
-    # on first run, even if the parquet file already has some data.
-    since_dt = datetime.utcnow() - timedelta(days=history_days)
-
     ohlcv_scraper = OHLCVScraper(testnet=False, store=store)  # mainnet for historical data
+
+    logger.info(
+        "Full rebuild: %d pairs × %d timeframes (%s) — file lama diganti, "
+        "bukan di-append (supaya tidak ada gap antar periode).",
+        len(pairs), len(all_timeframes), ", ".join(all_timeframes),
+    )
+
     for symbol in pairs:
-        for tf in timeframes:
-            expected_bars = bars_per_day.get(tf, 24) * history_days
+        for tf in all_timeframes:
+            days = int(history_by_tf.get(tf, history_days))
+            since_dt = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=days)
+            expected_bars = bars_per_day.get(tf, 24) * days
             logger.info(
                 "Scraping %s %s (history=%d days, ~%d bars expected)...",
-                symbol, tf, history_days, expected_bars,
+                symbol, tf, days, expected_bars,
             )
             try:
-                # Pass since= so the scraper starts from history_days ago
-                # (OHLCVScraper.scrape already saves to parquet internally)
-                df = ohlcv_scraper.scrape(symbol, tf, since=since_dt, limit=None)
+                # append=False → parquet ditimpa dengan window kontinu sejak
+                # `since`, sehingga sisa data lama tidak menimbulkan gap.
+                df = ohlcv_scraper.scrape(
+                    symbol, tf, since=since_dt, limit=None, append=False,
+                )
                 if df is not None and not df.empty:
                     pct = 100.0 * len(df) / max(expected_bars, 1)
                     logger.info(
@@ -506,7 +523,7 @@ def main():
 
     # Banner
     logger.info("╔══════════════════════════════════════════════╗")
-    logger.info("║       Bot-CryptoV2 — DL Swing Trading        ║")
+    logger.info("║       Bot-CryptoV2 — DL Scalping Trading     ║")
     logger.info("║   CNN-LSTM + Transformer Ensemble Model       ║")
     logger.info("╚══════════════════════════════════════════════╝")
     logger.info(f"Config: {config}")

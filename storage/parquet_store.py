@@ -18,19 +18,25 @@ logger = get_logger("storage.parquet")
 
 
 class ParquetStore:
-    """Manages Parquet file storage for time-series market data."""
+    """Manages Parquet file storage for time-series market data.
 
-    def __init__(self, base_dir: str = "data/raw"):
+    Canonical layout (single tree — no duplicates under data/raw):
+        data/ohlcv/BTC_USDT/5m.parquet
+        data/orderbook/BTC_USDT.parquet
+        data/features/technical/BTC_USDT/5m.parquet
+    """
+
+    def __init__(self, base_dir: str = "data"):
         self.base_dir = Path(base_dir)
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
     def _get_path(self, category: str, symbol: str, timeframe: str = "") -> Path:
         """
         Get the file path for a given category/symbol/timeframe.
-        
+
         Directory structure:
-            data/raw/ohlcv/BTC_USDT/5m.parquet
-            data/raw/orderbook/BTC_USDT.parquet
+            data/ohlcv/BTC_USDT/5m.parquet
+            data/orderbook/BTC_USDT.parquet
         """
         # Sanitize symbol for filesystem (BTC/USDT -> BTC_USDT)
         safe_symbol = symbol.replace("/", "_").replace(":", "_")
@@ -201,7 +207,7 @@ class ParquetStore:
         df: pd.DataFrame,
     ) -> int:
         """Save computed feature data to the features directory."""
-        features_dir = Path(self.base_dir).parent / "features" / "technical"
+        features_dir = self.base_dir / "features" / "technical"
         features_dir.mkdir(parents=True, exist_ok=True)
         
         safe_symbol = symbol.replace("/", "_").replace(":", "_")
@@ -222,7 +228,7 @@ class ParquetStore:
         timeframe: str,
     ) -> Optional[pd.DataFrame]:
         """Load computed feature data."""
-        features_dir = Path(self.base_dir).parent / "features" / "technical"
+        features_dir = self.base_dir / "features" / "technical"
         safe_symbol = symbol.replace("/", "_").replace(":", "_")
         path = features_dir / safe_symbol / f"{timeframe}.parquet"
         

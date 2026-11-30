@@ -21,6 +21,8 @@ data/raw/
 data/features/
 data/ohlcv/
 data/orderbook/
+data/snapshots/
+data/qa_report.json
 # Runtime state — ditulis tiap siklus orchestrator, jangan di-commit
 data/state.json
 *.parquet

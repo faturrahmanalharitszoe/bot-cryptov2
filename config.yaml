@@ -4,23 +4,24 @@
 
 trading:
   mode: backtest  # backtest | testnet | live
+  # Fokus 6 pair likuid sampai edge terbukti (Fase 1 roadmap).
+  # Pair lain (PEPE, SHIB, WIF, FLOKI, BONK, MEME, BOME, BRETT, POPCAT)
+  # sengaja dikeluarkan — dikembalikan satu-satu hanya setelah model terbukti.
   pairs:
     - BTC/USDT
     - ETH/USDT
     - SOL/USDT
+    - BNB/USDT
+    - XRP/USDT
     - DOGE/USDT
-    - SHIB/USDT
-    - PEPE/USDT
-    - WIF/USDT
-    - FLOKI/USDT
-    - BONK/USDT
-    - MEME/USDT
-    - BOME/USDT
-    - BRETT/USDT
-    - POPCAT/USDT
   timeframes:
-    - 5m         # primary timeframe for scalping (~288 bars/day)
-    - 15m        # context timeframe for trend confirmation
+    - 5m         # base timeframe (fitur & sinyal)
+    - 15m        # konteks tren
+  # Disimpan untuk fitur konteks (belum dipakai sinyal). Aktif di feature
+  # pipeline saat retrain Fase 2 — lihat plans/roadmap.md.
+  context_timeframes:
+    - 1h
+    - 4h
   base_timeframe: 5m   # timeframe utama untuk fitur, sinyal, dan backtest (harus ada di timeframes)
   default_market: futures  # futures preferred for scalping (lower fees, shorting)
   max_leverage: 5
@@ -110,7 +111,14 @@ exchange:
 
 scraping:
   ohlcv:
-    history_days: 55       # yfinance 5m limit is 60d — stay safely within
+    history_days: 55       # default; yfinance 5m/15m limit is 60d — stay safely within
+    # Per-timeframe lookback (yfinance limits: 5m/15m = 60d, 1h = 730d).
+    # 4h di-resample dari 1h saat memakai yfinance.
+    history_days_by_timeframe:
+      5m: 55
+      15m: 55
+      1h: 365
+      4h: 365
     update_interval_sec: 60   # 1 minute — scalping needs fresh data
   orderbook:
     depth: 20              # levels

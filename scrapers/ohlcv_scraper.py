@@ -92,6 +92,33 @@ def _symbol_to_yf(symbol: str) -> str:
     return f"{base}-USD"
 
 
+def _resample_ohlcv(df: pd.DataFrame, source_tf: str, target_tf: str) -> pd.DataFrame:
+    """Resample OHLCV bars from source_tf to target_tf (e.g. 1h → 4h).
+
+    yfinance has no native 4h interval, so the scraper fetches 1h and
+    aggregates here. Bins are epoch-aligned (UTC midnight for 4h).
+    """
+    if df.empty or source_tf == target_tf:
+        return df
+
+    rule = target_tf  # pandas offset alias: '4h', '2h'
+    out = (
+        df.set_index("timestamp")
+        .resample(rule, origin="epoch")
+        .agg({
+            "open": "first",
+            "high": "max",
+            "low": "min",
+            "close": "last",
+            "volume": "sum",
+        })
+        .dropna(subset=["close"])
+        .reset_index()
+    )
+    logger.info("Resampled %d %s bars → %d %s bars", len(df), source_tf, len(out), target_tf)
+    return out
+
+
 class OHLCVScraper(BaseScraper):
     """Scrapes OHLCV candlestick data.
 
@@ -288,6 +315,10 @@ class OHLCVScraper(BaseScraper):
                         df = df.dropna(subset=["close"])
                         df = df.drop_duplicates(subset=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
 
+                        # yfinance has no native 4h/2h — aggregate from 1h.
+                        if yf_interval != timeframe:
+                            df = _resample_ohlcv(df, yf_interval, timeframe)
+
                         logger.info(
                             "yfinance: fetched %d bars for %s %s (ticker=%s)",
                             len(df), symbol, timeframe, ticker,
@@ -322,6 +353,7 @@ class OHLCVScraper(BaseScraper):
         timeframe: str = "1h",
         since: Optional[datetime] = None,
         limit: Optional[int] = None,
+        append: bool = True,
     ) -> pd.DataFrame:
         """Fetch OHLCV data for a single symbol/timeframe.
 
@@ -332,6 +364,7 @@ class OHLCVScraper(BaseScraper):
             timeframe: Candle interval (e.g., '15m', '1h')
             since:     Start datetime (None = auto from last saved or 90 days ago)
             limit:     Max number of candles (None = all available)
+            append:    Merge with existing parquet (False = replace file).
 
         Returns:
             DataFrame with columns [timestamp, open, high, low, close, volume]
@@ -348,9 +381,10 @@ class OHLCVScraper(BaseScraper):
         if self._use_yfinance:
             df = self._scrape_yfinance(symbol, timeframe, since)
             if not df.empty:
-                rows_saved = self.store.save_ohlcv(symbol, timeframe, df, append=True)
+                rows_saved = self.store.save_ohlcv(symbol, timeframe, df, append=append)
                 logger.info(
-                    "Saved %d rows for %s %s (source=yfinance)", rows_saved, symbol, timeframe
+                    "Saved %d rows for %s %s (source=yfinance)",
+                    rows_saved, symbol, timeframe,
                 )
             return df
 
@@ -410,7 +444,7 @@ class OHLCVScraper(BaseScraper):
         df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
         df = df.drop_duplicates(subset=["timestamp"]).sort_values("timestamp").reset_index(drop=True)
 
-        rows_saved = self.store.save_ohlcv(symbol, timeframe, df, append=True)
+        rows_saved = self.store.save_ohlcv(symbol, timeframe, df, append=append)
         logger.info(
             "Fetched %d candles for %s %s, saved %d rows (source=Binance)",
             len(df), symbol, timeframe, rows_saved,
