@@ -21,11 +21,22 @@ trading:
   timeframes:
     - 5m         # primary timeframe for scalping (~288 bars/day)
     - 15m        # context timeframe for trend confirmation
+  base_timeframe: 5m   # timeframe utama untuk fitur, sinyal, dan backtest (harus ada di timeframes)
   default_market: futures  # futures preferred for scalping (lower fees, shorting)
   max_leverage: 5
 
 model:
-  input_window: 20           # 20 bars × 5m = 100min lookback (scalping)
+  # Window input model. HARUS sama dengan checkpoint yang dipakai.
+  # Checkpoint terakhir (models/saved/ensemble_best.pt) dilatih dengan window 30;
+  # ubah angka ini hanya setelah retrain dengan window baru.
+  input_window: 30           # 30 bars × 5m = 150 menit lookback
+
+  # Definisi label — SATU sumber kebenaran untuk training, backtest, dan evaluasi.
+  # Dipakai features/pipeline.py::compute_for_training. Jangan hardcode di kode.
+  labels:
+    horizon_bars: 12         # prediksi N bar ke depan (12 × 5m = 60 menit)
+    neutral_threshold: 0.008 # |future_return| ≤ 0.8% → Neutral
+
   retrain_interval_hours: 24
   ensemble_weights:
     cnn_lstm: 0.35

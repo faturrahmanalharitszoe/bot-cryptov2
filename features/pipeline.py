@@ -19,6 +19,7 @@ from features.technical import TechnicalFeatures
 from features.sentiment_features import SentimentFeatures
 from features.orderbook_features import OrderbookFeatures
 from features.multi_timeframe import MultiTimeframeFeatures
+from storage.config import get_config
 from storage.parquet_store import ParquetStore
 from storage.sqlite_store import SQLiteStore
 from monitoring.logger import get_logger
@@ -45,6 +46,13 @@ class FeaturePipeline:
         self.sqlite = sqlite_store or SQLiteStore()
         self.base_timeframe = base_timeframe
         self.timeframes = timeframes or ["5m", "15m"]
+
+        # Label definition comes from config.yaml (model.labels) — single source
+        # of truth shared by training, backtest, and evaluation.
+        _cfg = get_config()
+        labels_cfg = _cfg.model.get("labels", {}) if hasattr(_cfg, "model") else {}
+        self.label_horizon: int = int(labels_cfg.get("horizon_bars", 12))
+        self.label_threshold: float = float(labels_cfg.get("neutral_threshold", 0.008))
 
         self.technical = TechnicalFeatures()
         self.sentiment = SentimentFeatures(self.sqlite)
@@ -196,19 +204,23 @@ class FeaturePipeline:
         self,
         symbol: str,
         timeframes: Optional[List[str]] = None,
-        prediction_horizon: int = 12,
+        prediction_horizon: Optional[int] = None,
     ) -> Tuple[pd.DataFrame, pd.Series, pd.Series, pd.Series]:
         """
         Compute features and labels for model training.
-        
+
         Args:
             symbol: Trading pair
             timeframes: List of timeframes
-            prediction_horizon: Number of candles ahead to predict
-            
+            prediction_horizon: Number of candles ahead to predict.
+                None = use config.yaml `model.labels.horizon_bars`.
+
         Returns:
             Tuple of (features_df, direction_labels, magnitude_labels, confidence_labels)
         """
+        horizon = prediction_horizon if prediction_horizon is not None else self.label_horizon
+        threshold = self.label_threshold
+
         features = self.compute(
             symbol, timeframes,
             include_sentiment=True,
@@ -221,17 +233,16 @@ class FeaturePipeline:
 
         # Create labels from future price movement
         close = features["close"]
-        future_return = close.shift(-prediction_horizon) / close - 1
+        future_return = close.shift(-horizon) / close - 1
 
         # Direction labels aligned with ensemble.py constants:
-        #   DIRECTION_LONG    = 0  (future_return > +0.8%)
-        #   DIRECTION_SHORT   = 1  (future_return < -0.8%)
-        #   DIRECTION_NEUTRAL = 2  (|future_return| <= 0.8%)
-        # Keep at 0.8% to match the currently-trained model checkpoint.
-        # Risk management handles position sizing separately.
+        #   DIRECTION_LONG    = 0  (future_return > +neutral_threshold)
+        #   DIRECTION_SHORT   = 1  (future_return < -neutral_threshold)
+        #   DIRECTION_NEUTRAL = 2  (|future_return| <= neutral_threshold)
+        # Horizon & threshold from config.yaml (model.labels) — jangan hardcode.
         direction = pd.Series(2, index=features.index)           # Neutral default
-        direction[future_return > 0.008] = 0               # Long  (>+0.8% move)
-        direction[future_return < -0.008] = 1              # Short (<-0.8% move)
+        direction[future_return > threshold] = 0                 # Long
+        direction[future_return < -threshold] = 1                # Short
         direction = direction.fillna(2).astype(int)
 
         # Magnitude (regression target): absolute percentage move

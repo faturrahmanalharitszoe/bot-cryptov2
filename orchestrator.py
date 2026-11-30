@@ -54,6 +54,9 @@ class LiveOrchestrator:
         self.mode = mode  # "testnet" or "live"
         self._running = False
 
+        # Base timeframe for features/signals — must match training.
+        self.base_timeframe = config.trading.get("base_timeframe", "5m")
+
         # Initialize storage
         self.parquet_store = ParquetStore(config.storage.get("data_dir", "data"))
         self.sqlite_store = SQLiteStore()  # uses default path
@@ -64,7 +67,10 @@ class LiveOrchestrator:
         self.sentiment_scraper = SentimentScraper(db_store=self.sqlite_store)
 
         # Initialize feature pipeline
-        self.feature_pipeline = FeaturePipeline(parquet_store=self.parquet_store)
+        self.feature_pipeline = FeaturePipeline(
+            parquet_store=self.parquet_store,
+            base_timeframe=self.base_timeframe,
+        )
 
         # Initialize model (deferred until checkpoint is loaded)
         self.predictor = None
@@ -111,7 +117,7 @@ class LiveOrchestrator:
             model_path = self.config.get_model_path("ensemble_best.pt")
             # EnsembleModel.load auto-discovers latest checkpoint if exact path missing
             model_obj, _ = EnsembleModel.load(str(model_path))
-            input_window = self.config.model.get("input_window", 90)
+            input_window = self.config.model.get("input_window", 30)
             self.predictor = Predictor(model=model_obj, input_window=input_window)
             logger.info("Loaded model from %s", model_path)
         except FileNotFoundError:
@@ -170,8 +176,8 @@ class LiveOrchestrator:
                     continue
                 current_prices[symbol] = current_price
 
-                # Load features
-                primary_tf = self.config.trading.get("timeframes", ["1h"])[-1]
+                # Load features at the base timeframe (same one used by training)
+                primary_tf = self.base_timeframe
                 features_df = self.parquet_store.load_features(symbol, primary_tf)
                 if features_df is None or features_df.empty:
                     # Build features from OHLCV

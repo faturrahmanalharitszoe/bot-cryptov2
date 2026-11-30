@@ -77,25 +77,30 @@ def run_backtest(config: Config, logger) -> None:
     logger.info("MODE: BACKTESTING")
     logger.info("=" * 60)
 
-    import numpy as np
+    import pandas as pd
     from storage.parquet_store import ParquetStore
     from features.pipeline import FeaturePipeline
     from models.predictor import Predictor
     from models.ensemble import EnsembleModel
-    from models.trainer import Trainer, TrainerConfig
     from backtest.engine import BacktestEngine, BacktestConfig
     from backtest.analytics import Analytics
     from backtest.monte_carlo import MonteCarloSimulator, MonteCarloConfig
     from execution.risk_manager import RiskConfig
     from signals.filters import FilterConfig
-    import pandas as pd
 
     bt_cfg = BacktestConfig.from_config_dict(config.backtest)
     pairs = config.trading.get("pairs", ["BTC/USDT"])
     timeframes = config.trading.get("timeframes", ["1h"])
-    # Prefer 5m for scalping (288 bars/day); fall back through 15m → 1h
-    primary_tf = "5m" if "5m" in timeframes else ("15m" if "15m" in timeframes else ("1h" if "1h" in timeframes else (timeframes[-1] if timeframes else "1h")))
-    input_window = config.model.get("input_window", 90)
+    # Base timeframe = timeframe di mana fitur disimpan dan sinyal dibuat.
+    # Harus sama dengan yang dipakai training (fitur dihitung dari base_timeframe).
+    primary_tf = config.trading.get("base_timeframe", "5m")
+    if primary_tf not in timeframes:
+        logger.warning(
+            "base_timeframe %s tidak ada di trading.timeframes %s — ditambahkan.",
+            primary_tf, timeframes,
+        )
+        timeframes = [primary_tf, *timeframes]
+    input_window = config.model.get("input_window", 30)
 
     store = ParquetStore(config.storage.get("data_dir", "data"))
     pipeline = FeaturePipeline(parquet_store=store)
@@ -154,109 +159,31 @@ def run_backtest(config: Config, logger) -> None:
         if "timestamp" in feature_data[sym].columns:
             feature_data[sym] = feature_data[sym].set_index("timestamp").sort_index()
 
-    # Try to load model for predictions
+    # Backtest requires an explicitly trained checkpoint — it must NOT train silently.
     model_path = config.get_model_path("ensemble_best.pt")
-    model_loaded = False
-    predictor = None
-
-    # Prefer find_latest_checkpoint() to avoid Windows Defender blocking ensemble_best.pt
     load_path = EnsembleModel.find_latest_checkpoint(model_path.parent)
     if load_path is None and model_path.exists():
         load_path = model_path
 
-    if load_path is not None:
-        try:
-            model_obj, _ = EnsembleModel.load(str(load_path))
-            predictor = Predictor(model=model_obj, input_window=input_window)
-            model_loaded = True
-            logger.info("Loaded model from %s", load_path)
-        except Exception as e:
-            logger.error("Failed to load model: %s", e)
+    if load_path is None:
+        logger.error(
+            "Tidak ada checkpoint model di %s. Jalankan 'python main.py --mode train' "
+            "dulu (atau salin checkpoint hasil training Colab). Backtest tidak akan "
+            "melatih model diam-diam.",
+            model_path.parent,
+        )
+        sys.exit(1)
 
-    if not model_loaded:
-        logger.warning("No trained model found. Running quick training...")
-        # Build training data from features
-        skip_cols = {"timestamp", "open", "high", "low", "close", "volume"}
-        all_feat_list, all_dir_list, all_mag_list, all_conf_list = [], [], [], []
-
-        for symbol, features_df in feature_data.items():
-            feat_cols = [
-                c for c in features_df.columns
-                if c not in skip_cols and features_df[c].dtype in [np.float64, np.int64, float, int]
-            ]
-            numeric = features_df[feat_cols].values.astype(np.float32)
-            numeric = np.nan_to_num(numeric, nan=0.0, posinf=0.0, neginf=0.0)
-
-            # Generate SCALPING labels — aligned with ensemble.py:
-            #   DIRECTION_LONG=0, DIRECTION_SHORT=1, DIRECTION_NEUTRAL=2
-            # 6 bars × 5m = 30 min forward horizon; 0.3% threshold for scalp moves
-            if "close" in features_df.columns:
-                close = features_df["close"]
-                future_return = close.shift(-6) / close - 1
-                direction = pd.Series(2, index=close.index)      # Neutral default
-                direction[future_return > 0.003] = 0              # Long (>0.3% in 30min)
-                direction[future_return < -0.003] = 1             # Short (<-0.3% in 30min)
-                magnitude = future_return.abs().fillna(0)
-                confidence = pd.Series(0.5, index=close.index)
-            else:
-                continue
-
-            try:
-                windows = Predictor.create_sliding_windows(numeric, window_size=input_window)
-            except ValueError:
-                continue
-
-            n_win = windows.shape[0]
-            all_feat_list.append(windows)
-            all_dir_list.append(direction.values[-n_win:].astype(np.int64))
-            all_mag_list.append(magnitude.values[-n_win:].astype(np.float32))
-            all_conf_list.append(confidence.values[-n_win:].astype(np.float32))
-
-        if all_feat_list:
-            feats_np = np.concatenate(all_feat_list, axis=0)
-            dir_np = np.concatenate(all_dir_list, axis=0)
-            mag_np = np.concatenate(all_mag_list, axis=0)
-            conf_np = np.concatenate(all_conf_list, axis=0)
-
-            in_features = feats_np.shape[2]
-            model_cfg = config.model
-            ensemble_model = EnsembleModel(
-                in_features=in_features,
-                cnn_filters=model_cfg.get("cnn", {}).get("filters"),
-                cnn_kernel_sizes=model_cfg.get("cnn", {}).get("kernel_sizes"),
-                lstm_hidden=model_cfg.get("lstm", {}).get("hidden_size", 128),
-                lstm_layers=model_cfg.get("lstm", {}).get("num_layers", 2),
-                lstm_bidirectional=model_cfg.get("lstm", {}).get("bidirectional", True),
-                lstm_attention=model_cfg.get("lstm", {}).get("attention", True),
-                transformer_d_model=model_cfg.get("transformer", {}).get("d_model", 128),
-                transformer_nhead=model_cfg.get("transformer", {}).get("nhead", 8),
-                transformer_layers=model_cfg.get("transformer", {}).get("num_layers", 4),
-                transformer_ff_dim=model_cfg.get("transformer", {}).get("dim_feedforward", 256),
-                dropout=model_cfg.get("cnn", {}).get("dropout", 0.3),
-                transformer_dropout=model_cfg.get("transformer", {}).get("dropout", 0.1),
-            )
-            trainer_config = TrainerConfig.from_config_dict(model_cfg)
-            trainer = Trainer(model=ensemble_model, config=trainer_config)
-
-            train_loader, val_loader, _ = Trainer.prepare_datasets(
-                features=feats_np,
-                direction_labels=dir_np,
-                magnitude_labels=mag_np,
-                confidence_labels=conf_np,
-                val_split=trainer_config.validation_split,
-                test_split=trainer_config.test_split,
-                batch_size=trainer_config.batch_size,
-            )
-
-            trainer.fit(train_loader=train_loader, val_loader=val_loader, save_path=str(model_path))
-            predictor = Predictor(model=ensemble_model, input_window=input_window)
-            model_loaded = True
-            logger.info("Quick training complete.")
+    try:
+        model_obj, _ = EnsembleModel.load(str(load_path))
+        predictor = Predictor(model=model_obj, input_window=input_window)
+    except Exception as e:
+        logger.error("Gagal memuat model dari %s: %s", load_path, e)
+        return
+    logger.info("Loaded model from %s (input_window=%d)", load_path, input_window)
 
     # Build predictor function
     def model_predictor(features_df: pd.DataFrame, symbol: str):
-        if not model_loaded:
-            return None
         pred = predictor.predict_from_dataframe(features_df, symbol)
         # Override the learned confidence head with max direction probability.
         # The confidence head requires many more training epochs to calibrate;
@@ -282,7 +209,7 @@ def run_backtest(config: Config, logger) -> None:
     result = engine.run(
         ohlcv_data=ohlcv_data,
         feature_data=feature_data,
-        model_predictor=model_predictor if model_loaded else None,
+        model_predictor=model_predictor,
     )
 
     # Analytics
@@ -326,10 +253,11 @@ def run_train(config: Config, logger) -> None:
 
     pairs = config.trading.get("pairs", ["BTC/USDT"])
     timeframes = config.trading.get("timeframes", ["1h"])
-    input_window = config.model.get("input_window", 90)
+    input_window = config.model.get("input_window", 30)
+    base_timeframe = config.trading.get("base_timeframe", "5m")
 
     store = ParquetStore(config.storage.get("data_dir", "data"))
-    pipeline = FeaturePipeline(parquet_store=store)
+    pipeline = FeaturePipeline(parquet_store=store, base_timeframe=base_timeframe)
 
     # Columns to exclude from model input (raw OHLCV + timestamp)
     skip_cols = {"timestamp", "open", "high", "low", "close", "volume"}
