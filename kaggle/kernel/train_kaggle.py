@@ -80,6 +80,11 @@ def main() -> None:
         capture_output=True, text=True,
     )
     print("torch:", info.stdout.strip(), flush=True)
+    if "cuda True" not in info.stdout:
+        # Fail fast: a CPU-only Kaggle run is slower than local training.
+        print("ERROR: GPU not available in this Kaggle kernel — aborting.",
+              flush=True)
+        raise SystemExit(2)
 
     run([sys.executable, "main.py", "--mode", "train"], cwd=repo, env=env)
 

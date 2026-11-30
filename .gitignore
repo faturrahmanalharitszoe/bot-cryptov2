@@ -56,7 +56,7 @@ kaggle.json
 
 # Kaggle bundle artifacts (generated, tens of MB)
 kaggle/dataset/bundle.zip
-kaggle_out/
+kaggle_out*/
 
 # Pytest
 .pytest_cache/

@@ -87,7 +87,18 @@ def _find_ta_dir() -> Path | None:
 def build_bundle() -> Path:
     DATASET_DIR.mkdir(parents=True, exist_ok=True)
     tmp = ZIP_PATH.with_suffix(".tmp")
+    # Marker file: lets us verify which bundle version Kaggle actually mounted.
+    try:
+        git_hash = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, text=True,
+        ).strip()
+    except Exception:
+        git_hash = "unknown"
+    from datetime import datetime, timezone
+    version = f"{git_hash} {datetime.now(timezone.utc).isoformat()}"
+
     with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("bot-cryptov2/VERSION", version)
         for item in INCLUDE:
             _add(zf, ROOT / item)
         for item in DATA_INCLUDE:
@@ -101,7 +112,7 @@ def build_bundle() -> Path:
             print("WARNING: ta not found in venv — advanced indicators will be NaN")
     tmp.replace(ZIP_PATH)
     size_mb = ZIP_PATH.stat().st_size / 1024 / 1024
-    print(f"bundle: {ZIP_PATH} ({size_mb:.1f} MB)")
+    print(f"bundle: {ZIP_PATH} ({size_mb:.1f} MB) version={version}")
     return ZIP_PATH
 
 

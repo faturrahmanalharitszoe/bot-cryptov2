@@ -535,6 +535,12 @@ Auth: set `KAGGLE_API_TOKEN` (token `KGAT_...` dari Kaggle → Settings → API)
 atau simpan di `kaggle.json` (gitignored). Output kernel berisi checkpoint
 `models/saved/*.pt`, manifest snapshot, dan log training.
 
+> **GPU butuh verifikasi nomor telepon.** Akun Kaggle yang belum diverifikasi
+> tetap bisa push kernel, tapi runtime-nya CPU (`torch.cuda.is_available()`
+> False) — kernel akan berhenti dengan pesan "GPU not available". Verifikasi
+> di Kaggle → Settings → Phone Verification, lalu push ulang. Kernel berjalan
+> tanpa internet (deps di-vendor), jadi tidak perlu enable internet.
+
 ### Scrape Mode
 
 Fetches historical and real-time data:

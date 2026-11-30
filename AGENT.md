@@ -197,11 +197,16 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 12. **Kaggle bundle/kernel.** Kaggle **auto-extract** zip dataset, dan
     `/kaggle/input` read-only → kernel menyalin repo ke `/kaggle/working`
     sebelum training. Image Kaggle sudah punya torch/pandas/pyarrow (jangan
-    pasang torch di `requirements-kaggle.txt`). Token Kaggle baru berformat
-    `KGAT_...` → set env `KAGGLE_API_TOKEN` (bukan `kaggle.json` username/key
-    lama). `kaggle/dataset/bundle.zip` di-generate dan di-ignore git.
-    Memori: `model.training.window_stride: 2` memangkas jumlah window jadi
-    separuh — wajib untuk dataset 100k+ window.
+    pasang torch di `requirements-kaggle.txt`); `ta` di-vendor ke bundle
+    (`vendor/ta` + `PYTHONPATH`) karena kernel bisa jalan tanpa internet.
+    Token Kaggle baru berformat `KGAT_...` → set env `KAGGLE_API_TOKEN`
+    (bukan `kaggle.json` username/key lama). `kaggle/dataset/bundle.zip`
+    di-generate dan di-ignore git. **GPU hanya tersedia untuk akun yang
+    sudah verifikasi nomor telepon** — kalau tidak, kernel jalan CPU dan
+    script fail-fast (exit 2, pesan "GPU not available"). Verifikasi di
+    https://www.kaggle.com/settings → Phone Verification. Cek juga kuota
+    GPU mingguan (30 jam). Memori: `model.training.window_stride: 2`
+    memangkas jumlah window jadi separuh — wajib untuk dataset 100k+ window.
 
 ## 7. Safety (WAJIB)
 
