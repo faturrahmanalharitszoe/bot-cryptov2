@@ -22,6 +22,7 @@ A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** d
   - [Backtest Mode](#backtest-mode)
   - [Train Mode](#train-mode)
   - [Scrape Mode](#scrape-mode)
+  - [Data QA](#data-qa)
   - [Testnet Mode](#testnet-mode)
   - [Live Mode](#live-mode)
 - [Module Documentation](#module-documentation)
@@ -45,7 +46,7 @@ A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** d
 
 | Category | Description |
 |----------|-------------|
-| **Multi-Source Scraping** | OHLCV klines (5m/15m, base 5m), order book depth, news sentiment, on-chain whale data |
+| **Multi-Source Scraping** | OHLCV klines 5m/15m (base 5m) + 1h/4h konteks, order book depth, news sentiment, on-chain whale data |
 | **Deep Learning Ensemble** | CNN-LSTM (local patterns + temporal deps) + Transformer (complex relationships) → multi-task head |
 | **Spot & Futures Switching** | Spot long for moderate confidence; Futures long for high confidence (>0.85); Futures short always; leverage up to 5x |
 | **Risk Management** | Position sizing (15% max), trailing stop-loss (0.3%), scaled take-profit (0.5% / 0.8% / 1.2%), drawdown halts (5% daily / 10% weekly) |
@@ -109,6 +110,9 @@ bot-cryptov2/
 ├── requirements.txt           # Python dependencies (dev)
 ├── requirements-vps.txt       # Pinned dependencies untuk VPS Python 3.9
 ├── AGENT.md                   # Panduan operasional untuk AI agent / developer baru
+├── tools/                     # Maintenance tooling
+│   ├── data_qa.py             # Data quality gate (coverage/gaps/duplikat)
+│   └── migrate_data_tree.py   # One-off merge data/raw legacy (dry-run default)
 │
 ├── storage/                   # Data access layer
 │   ├── config.py              # Config singleton (loads config.yaml + .env)
@@ -168,7 +172,10 @@ bot-cryptov2/
 ├── data/                      # Data directories (git-ignored contents)
 │   ├── ohlcv/                 # OHLCV Parquet per pair per timeframe
 │   ├── orderbook/             # Order book snapshots
-│   ├── raw/                   # Raw OHLCV/orderbook + sentiment SQLite
+│   ├── raw/                   # Sentiment SQLite (+ legacy, dimigrasi)
+│   ├── snapshots/             # Snapshot config+manifest per training run
+│   ├── known_gaps.json        # Allowlist outage sumber data (di-track)
+│   ├── qa_report.json         # Output gate QA (git-ignored)
 │   └── state.json             # Runtime state (git-ignored)
 │
 ├── models/saved/              # Saved model checkpoints (.pt files, git-ignored)
@@ -218,13 +225,17 @@ Edit `.env` with your API keys (see [Environment Variables](#environment-variabl
 
 Edit `config.yaml` to set your trading pairs, risk parameters, and model settings (see [config.yaml Reference](#configyaml-reference)).
 
-### 4. Scrape Historical Data
+### 4. Scrape Historical Data & Run QA
 
 ```bash
 python main.py --mode scrape
+python tools/data_qa.py
 ```
 
-This fetches 90 days of OHLCV data for all configured pairs across all timeframes.
+Scrape rebuilds a **continuous** window per pair/timeframe (file lama ditimpa,
+bukan di-append): 5m/15m ~55 hari, 1h/4h ~365 hari (4h di-resample dari 1h
+saat sumbernya Yahoo Finance). QA memeriksa coverage, gap, duplikat, dan bar
+tidak valid; exit code 1 kalau gate gagal.
 
 ### 5. Train the Model
 
@@ -276,13 +287,19 @@ All secrets are stored in `.env` (never committed to git). See [`.env.example`](
 ```yaml
 trading:
   mode: backtest          # backtest | testnet | live
-  pairs:                  # Trading pairs to monitor (13 pair scalping)
+  pairs:                  # 6 pair likuid (fokus sampai edge terbukti)
     - BTC/USDT
     - ETH/USDT
     - SOL/USDT
+    - BNB/USDT
+    - XRP/USDT
+    - DOGE/USDT
   timeframes:             # 5m = base; 15m = konteks tren
     - 5m
     - 15m
+  context_timeframes:     # disimpan untuk fitur konteks (aktif saat retrain Fase 2)
+    - 1h
+    - 4h
   base_timeframe: 5m      # timeframe fitur/sinyal/backtest (harus ada di timeframes)
   default_market: futures # spot | futures — default market
   max_leverage: 5         # Maximum leverage for futures
@@ -368,7 +385,12 @@ exchange:
 ```yaml
 scraping:
   ohlcv:
-    history_days: 55            # yfinance 5m limit is 60d — stay safely within
+    history_days: 55            # default; yfinance 5m/15m limit is 60d
+    history_days_by_timeframe:  # lookback per TF (1h/4h boleh lebih panjang)
+      5m: 55
+      15m: 55
+      1h: 365
+      4h: 365
     update_interval_sec: 60     # Scrape every minute
   orderbook:
     depth: 20                   # Order book levels
@@ -488,11 +510,24 @@ python main.py --mode scrape
 ```
 
 **What it does:**
-1. Scrapes OHLCV klines for all pairs and timeframes
+1. Scrapes OHLCV klines for all pairs (5m/15m + 1h/4h konteks, full rebuild)
 2. Fetches order book snapshots
 3. Collects news sentiment from CryptoPanic/Reddit
 4. Retrieves on-chain whale alert data
 5. Stores everything in Parquet/SQLite
+
+### Data QA
+
+```bash
+python tools/data_qa.py            # gate (exit 1 kalau gagal)
+python tools/data_qa.py --no-fail  # laporan saja
+```
+
+Checks per pair/timeframe: coverage vs expected bars (≥95%), gap interior
+(maks 3 bar berturut-turut), duplikat timestamp, dan bar harga tidak valid.
+Gap dari outage sumber data yang terdokumentasi (`data/known_gaps.json`)
+dilaporkan terpisah dan tidak menggagalkan gate — data **tidak** diisi
+secara sintetis. Output: `data/qa_report.json`.
 
 ### Testnet Mode
 
@@ -748,14 +783,15 @@ pytest tests/test_integration.py -v
 
 ```
 1. Scrape data          →  python main.py --mode scrape
-2. Train model          →  python main.py --mode train
-3. Backtest strategy    →  python main.py --mode backtest
-4. Analyze results      →  Review analytics output
-5. Adjust config        →  Tune risk/signal/model parameters
-6. Re-backtest          →  Validate improvements
-7. Test on testnet      →  python main.py --mode testnet
-8. Monitor dashboard    →  streamlit run monitoring/dashboard.py
-9. Go live (carefully)  →  python main.py --mode live
+2. QA data              →  python tools/data_qa.py
+3. Train model          →  python main.py --mode train
+4. Backtest strategy    →  python main.py --mode backtest
+5. Analyze results      →  Review analytics output
+6. Adjust config        →  Tune risk/signal/model parameters
+7. Re-backtest          →  Validate improvements
+8. Test on testnet      →  python main.py --mode testnet
+9. Monitor dashboard    →  streamlit run monitoring/dashboard.py
+10. Go live (carefully) →  python main.py --mode live
 ```
 
 ### Spot vs Futures Decision Logic

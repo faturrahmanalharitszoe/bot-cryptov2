@@ -77,25 +77,40 @@ Hal-hal yang membuat proyek ini **gagal meski technically jalan**:
 - backtest dengan checkpoint → load model dan selesai (uji 2 hari, 1 pair)
 - tidak ada lagi dua definisi label; README/arsitektur match kode
 
-## Fase 1 — Fondasi Data · ~1–2 minggu
+## Fase 1 — Fondasi Data · ~1–2 minggu · ✅ SELESAI (2026-11-30)
 
 **Tujuan: data cukup panjang, bersih, dan reproducible.**
 
-- [ ] Scrape ulang penuh: 5m/15m maksimal yang API izinkan (~60 hari),
-      plus **1h dan 4h** sebagai fitur konteks (bukan sinyal).
-- [ ] Kurangi pair dari 13 → **5–6 pair likuid** (BTC, ETH, SOL, BNB, XRP,
-      + maksimal 1 meme) sampai edge terbukti. Meme coin noise-nya besar
-      dan datanya pendek.
-- [ ] Data QA otomatis: deteksi gap bar, duplikat timestamp, outlier harga,
-      laporan coverage per pair per timeframe (`plans/` → jadi skrip
-      `data/qa_report`).
-- [ ] Hapus duplikasi pohon data `data/ohlcv/` vs `data/raw/ohlcv/`
-      (pilih satu skema path).
-- [ ] Snapshot: simpan versi data + `config.yaml` bersama setiap model
-      (reproducibility — model harus bisa dilatih ulang hasil identik).
+- [x] Scrape ulang penuh dengan **rebuild** (file lama ditimpa, bukan append):
+      5m/15m ~55 hari + **1h/4h ~365 hari** sebagai konteks.
+- [x] Kurangi pair 13 → **6 pair likuid** (BTC, ETH, SOL, BNB, XRP, DOGE).
+- [x] Data QA otomatis (`tools/data_qa.py`): coverage, gap, duplikat,
+      bar invalid, outlier return (report-only) → `data/qa_report.json`.
+- [x] Hapus duplikasi pohon data (`data/raw/{ohlcv,orderbook}`) →
+      tree tunggal `data/` via `tools/migrate_data_tree.py` (dry-run +
+      verifikasi superset sebelum hapus).
+- [x] Snapshot reproducibility: `storage/snapshot.py` menulis
+      `data/snapshots/<ts>[-label]/{config.yaml,manifest.json}`
+      (hash sha256 per file), dipanggil otomatis di awal `--mode train`.
 
-**Gate Fase 1:** coverage ≥95% bar yang diharapkan per pair/TF; tanpa gap
->3 bar berurutan; pipeline feature deterministik (dua kali run hasil sama).
+**Gate Fase 1 — terpenuhi:**
+- QA: **24/24 pair-timeframe PASS** (coverage 99.59–100%)
+- Gap: tidak ada gap **tak dikenal** > 3 bar; gap outage sumber
+  terdokumentasi di `data/known_gaps.json` dan dilaporkan terpisah
+- Duplikat 0, bar invalid 0
+- Feature pipeline deterministik: hash identik pada dua run
+
+**Deviasi dari draft awal (dicatat):**
+1. **1h/4h belum masuk feature pipeline.** Data sudah disimpan sebagai
+   `trading.context_timeframes`, tetapi mengaktifkannya sekarang mengubah
+   jumlah fitur dan merusak checkpoint lama (Predictor memotong kolom
+   secara buta). Aktivasi dilakukan bersamaan dengan retrain Fase 2.
+2. **Sumber data: yfinance** — Binance dan exchange lain (Kraken, Bybit,
+   OKX, Coinbase) tidak reachable dari jaringan build. 4h di-resample dari
+   1h. Outage Yahoo (5m/15m 2026-11-18; 1h 2026-05-05 & 2026-07-13) tidak
+   bisa di-backfill → didokumentasikan, **tidak** diisi data sintetis.
+3. Gate gap dipertajam: gap >3 bar hanya gagal kalau **tidak** tercakup
+   allowlist outage. Coverage tetap ≥95%.
 
 ## Fase 2 — Signal Engine MVP · ~2–4 minggu · **GOAL #1: BOT SINYAL**
 

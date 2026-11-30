@@ -2,7 +2,7 @@
 
 > Dokumen ini untuk AI coding agent (atau manusia baru) yang akan bekerja di
 > `bot-cryptov2`. Baca sampai selesai sebelum mengubah apa pun. Kondisi repo
-> berubah → update file ini juga. Terakhir diperbarui: 2026-11-30 (Fase 0 selesai).
+> berubah → update file ini juga. Terakhir diperbarui: 2026-11-30 (Fase 0 + Fase 1 selesai).
 
 ---
 
@@ -31,9 +31,12 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   neutral" (~63%), macro F1 ~0.20, magnitude MAE 1.9% padahal target
   take-profit cuma 0.5–1.2%. **Model belum punya edge. Jangan dipakai untuk
   keputusan trading nyata.**
-- **Data: ~55 hari** OHLCV 5m/15m untuk 17 pair (banyak meme coin), plus
-  orderbook snapshot dan SQLite sentiment. Duplikat di dua pohon:
-  `data/ohlcv/` dan `data/raw/ohlcv/` (isi identik).
+- **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
+  SOL, BNB, XRP, DOGE) × 5m/15m ~55 hari + 1h/4h ~365 hari sebagai konteks
+  (disimpan untuk retrain Fase 2). QA gate **24/24 PASS**; tree tunggal
+  `data/ohlcv/` (duplikat `data/raw/ohlcv` sudah dimigrasi & dihapus).
+  Gap outage Yahoo terdokumentasi di `data/known_gaps.json` — tidak diisi
+  data sintetis.
 - **Live loop: pernah jalan di testnet** (Juni 2026, selalu beberapa menit
   lalu dimatikan). `data/state.json` mencatat 74 trades dengan PnL 0.0 semua
   dan durasi rata-rata <1 detik — kemungkinan besar jejak rollback
@@ -46,7 +49,10 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   sumber di `config.yaml` (`model.labels`, `trading.base_timeframe`), quick-train
   di backtest dihapus, path log diperbaiki, requirements dev/VPS dipisah,
   README + arsitektur disinkronkan, `data/state.json` di-ignore.
-  Test suite: **148 passed**.
+  Test suite: **163 passed**.
+- **Fase 1 roadmap selesai (2026-11-30):** dataset bersih 6 pair, QA otomatis
+  (`tools/data_qa.py`), snapshot reproducibility (`storage/snapshot.py`),
+  feature pipeline deterministik (hash identik pada 2× run).
 
 ## 3. Perintah
 
@@ -58,11 +64,15 @@ pip install -r requirements.txt    # dev
 # VPS Python 3.9: pip install -r requirements-vps.txt
 
 # Alur kerja utama
-python main.py --mode scrape       # ambil/refresh data historis
+python main.py --mode scrape       # ambil/refresh data historis (full rebuild)
+python tools/data_qa.py            # gate kualitas data (exit 1 jika gagal)
 python main.py --mode train        # latih ulang ensemble
 python main.py --mode backtest     # simulasi + analytics + Monte Carlo
 python main.py --mode testnet      # live loop di Binance testnet/demo
 python main.py --mode live         # UANG NYATA — jangan dijalankan (lihat §7)
+
+# Maintenance
+python tools/migrate_data_tree.py  # one-off merge data/raw legacy (dry-run default)
 
 # Test
 pytest tests/ -v
@@ -105,6 +115,8 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 | `signals/generator.py` | Prediksi → `TradeSignal` (BUY/SELL/LONG/SHORT/CLOSE/HOLD) |
 | `execution/risk_manager.py` | Sizing, SL/TP, drawdown halt — otoritas utama sebelum order |
 | `backtest/engine.py` | Simulasi bar-by-bar dengan komisi + slippage |
+| `tools/data_qa.py` | Gate data: coverage, gap, duplikat, bar invalid |
+| `storage/snapshot.py` | Snapshot config + manifest hash data per training run |
 
 ## 5. Konvensi
 
@@ -142,9 +154,12 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
    checkpoint — makanya ada `EnsembleModel.find_latest_checkpoint()` dan
    ekstensi `.pt` bukan `.pth`. Kalau model "hilang" setelah training,
    cek quarantine Defender dulu.
-4. **Binance bisa geo-block** dari beberapa jaringan —
-   `scrapers/ohlcv_scraper.py` otomatis fallback ke **yfinance**
-   (limit history 5m = 60 hari; itu sebabnya `history_days: 55`).
+4. **Binance geo-block; fallback yfinance.** `scrapers/ohlcv_scraper.py`
+   memakai Binance mainnet dulu, lalu yfinance kalau tidak reachable (di mesin
+   build 2026-11-30: Binance + Kraken/Bybit/OKX/Coinbase semuanya diblokir).
+   Limit yfinance: 5m/15m = 60 hari, 1h = 730 hari; **4h tidak ada** →
+   di-resample dari 1h. Outage data Yahoo (bar hilang di tanggal tertentu)
+   dicatat di `data/known_gaps.json` dan dilaporkan QA — jangan diisi sintetis.
 5. **Path log dobel — SUDAH DIPERBAIKI.** `monitoring/logger.py` sekarang
    menulis ke `PROJECT_ROOT / log_file` (config `logging.file: logs/bot.log`
    → `logs/bot.log`, bukan `logs/logs/bot.log`).
@@ -155,8 +170,14 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 7. **`data/state.json` — SUDAH di-ignore** (state runtime, bukan kode).
 8. **`ecosystem.config.js` — SUDAH ter-track.** Catatan: path
    `/usr/local/bin/python3.9` masih hardcode dan hanya jalan di VPS Linux.
-9. **Data duplikat** `data/ohlcv/` vs `data/raw/ohlcv/` — parquet_store
-   menulis ke keduanya; pilih satu saat refactor storage.
+9. **Tree data — SUDAH tunggal (Fase 1).** `ParquetStore` default `base_dir`
+   sekarang `data/`; legacy `data/raw/{ohlcv,orderbook}` dimigrasi & dihapus
+   oleh `tools/migrate_data_tree.py`. Fitur disimpan di
+   `data/features/technical/` (sebelumnya salah tulis ke `<repo>/features/`).
+10. **`context_timeframes` (1h/4h) baru disimpan, belum masuk feature
+    pipeline.** Menambahkannya sekarang mengubah jumlah fitur dan membuat
+    checkpoint lama tidak cocok (`Predictor` memotong fitur ekstra secara
+    buta berdasarkan urutan kolom). Aktifkan bersamaan dengan retrain Fase 2.
 
 ## 7. Safety (WAJIB)
 
