@@ -1,0 +1,226 @@
+# Roadmap: Dari Prototype ke Bot Sinyal + Auto-Trade
+
+> Dokumen planning — **bukan** rencana implementasi per-task. Saat satu fase
+> mau dikerjakan, fase itu dibuatkan detail rencana eksekusi sendiri
+> (task-by-task, test-first) yang merefer ke dokumen ini.
+>
+> Dibuat: 2026-11-30 · Sumber review kondisi repo: `AGENT.md` §2 dan §6.
+
+---
+
+## Tujuan Jangka Panjang
+
+1. **Bot sinyal trading** — bot memantau pasar secara kontinu dan mengirim
+   sinyal **ENTRY/EXIT via Telegram** lengkap dengan pair, arah, confidence,
+   entry, SL, TP, dan alasannya. User yang memutuskan eksekusi manual.
+   Ini goal pertama karena bisa dievaluasi **murah, cepat, dan tanpa risiko**.
+2. **Bot auto-trade** — bot mengeksekusi sendiri dengan manajemen risiko
+   ketat, dijalankan bertahap: testnet → uang nyata dalam jumlah kecil.
+   Ini hanya setelah bot sinyal terbukti punya edge.
+
+## Non-Goals / Anti-Goals
+
+Hal-hal yang membuat proyek ini **gagal meski technically jalan**:
+
+- Auto-trade uang nyata dengan model yang belum beat baseline.
+- Menambah pair / menaikkan leverage / memperbesar posisi sebelum edge
+  terbukti di paper trading.
+- Menambah kompleksitas baru (indikator baru, model baru, exchange baru)
+  sebelum fondasi (data + label + eksekusi) beres.
+
+## Prinsip Pengambilan Keputusan
+
+1. **Sinyal dulu, eksekusi belakangan.** Sinyal bisa diukur presisinya tanpa
+   risiko; order nyata tidak bisa di-undo.
+2. **Satu sumber kebenaran untuk label & threshold.** Semua skew
+   train/serve (lihat `AGENT.md` §6.1) dihapus di Fase 0.
+3. **Baseline dulu, baru model.** Model DL wajib mengalahkan baseline
+   sederhana (always-neutral, momentum naif, buy-and-hold) di data
+   out-of-sample. Kalau tidak, lanjut berarti buang waktu.
+4. **Gate per fase.** Tidak naik fase sebelum kriteria keluar terpenuhi.
+   Gate yang di-skip = risiko uang nyata.
+
+## Kondisi Awal (ringkasan review Nov 2026)
+
+- Kode lengkap dan modular; test suite ada; backtest/orchestrator/testnet jalan.
+- Model terakhir degenerate: test accuracy ~20% vs baseline ~63%, magnitude
+  MAE 1.9% vs target TP 0.5–1.2% — **belum ada edge**.
+- Data cuma ~55 hari (5m/15m) untuk 17 pair, banyak meme coin.
+- Eksekusi live belum pernah direkonsiliasi dengan fill exchange
+  (74 trades tercatat PnL 0.0).
+- Ada beberapa skew label/window/TF antara training, backtest, dan
+  orchestrator; README sebagian outdated.
+- Proyek dorman sejak Juni 2026.
+
+---
+
+## Fase 0 — Stabilisasi & Housekeeping · ~1–2 hari
+
+**Tujuan: repo jujur dan konsisten sebelum kerja serius dimulai.**
+
+- [ ] Commit yang belum ter-commit: `ecosystem.config.js`, `requirements.txt`;
+      pindahkan `data/state.json` ke `.gitignore` (state runtime, bukan kode).
+- [ ] Hapus jalur quick-train di `main.py::run_backtest` — backtest harus
+      memakai checkpoint eksplisit, tidak boleh diam-diam melatih model.
+- [ ] Satu-kan definisi label & window ke **satu blok config** (mis.
+      `model.labels: {horizon_bars, neutral_threshold, input_window}`)
+      yang dibaca oleh training, backtest, dan orchestrator.
+- [ ] Fix `orchestrator.py` `primary_tf` → pakai base timeframe yang sama
+      dengan training (5m), bukan `timeframes[-1]`.
+- [ ] Fix path log dobel `logs/logs/` → `logs/`.
+- [ ] Sync `README.md` dan `plans/architecture.md` ke realitas
+      (mode scalping 5m/15m, indikator manual, demo.binance.com untuk
+      futures mock).
+- [ ] Rapikan `requirements.txt`: pisahkan kebutuhan VPS (py3.9) vs dev,
+      hapus dependency yang tidak dipakai kode (mis. `ta`).
+
+**Gate Fase 0:** `pytest tests/ -v` hijau semua; backtest jalan tanpa
+quick-train; tidak ada lagi dua definisi label di dua tempat; dokumen
+match kode.
+
+## Fase 1 — Fondasi Data · ~1–2 minggu
+
+**Tujuan: data cukup panjang, bersih, dan reproducible.**
+
+- [ ] Scrape ulang penuh: 5m/15m maksimal yang API izinkan (~60 hari),
+      plus **1h dan 4h** sebagai fitur konteks (bukan sinyal).
+- [ ] Kurangi pair dari 13 → **5–6 pair likuid** (BTC, ETH, SOL, BNB, XRP,
+      + maksimal 1 meme) sampai edge terbukti. Meme coin noise-nya besar
+      dan datanya pendek.
+- [ ] Data QA otomatis: deteksi gap bar, duplikat timestamp, outlier harga,
+      laporan coverage per pair per timeframe (`plans/` → jadi skrip
+      `data/qa_report`).
+- [ ] Hapus duplikasi pohon data `data/ohlcv/` vs `data/raw/ohlcv/`
+      (pilih satu skema path).
+- [ ] Snapshot: simpan versi data + `config.yaml` bersama setiap model
+      (reproducibility — model harus bisa dilatih ulang hasil identik).
+
+**Gate Fase 1:** coverage ≥95% bar yang diharapkan per pair/TF; tanpa gap
+>3 bar berurutan; pipeline feature deterministik (dua kali run hasil sama).
+
+## Fase 2 — Signal Engine MVP · ~2–4 minggu · **GOAL #1: BOT SINYAL**
+
+**Tujuan: bot mengirim sinyal Telegram yang kualitasnya TERUKUR — tanpa
+satu pun order dikirim.**
+
+- [ ] Finalisasi desain label (horizon & threshold disesuaikan strategi —
+      mis. 30–60 menit @5m) → lock di config, jangan diubah-ubah tiap run.
+- [ ] Retrain di **Colab GPU** (`colab_train.ipynb` sudah ada) dengan data
+      hasil Fase 1 + label yang sudah satu-kan.
+- [ ] **Baseline comparison wajib** dan dilaporkan: always-neutral,
+      momentum naif (EMA cross), buy-and-hold. Model harus beat baseline
+      di **walk-forward out-of-sample**, bukan di test set hasil shuffle.
+- [ ] Kalibrasi confidence (reliability diagram + temperature scaling) —
+      confidence 0.7 harus benar-benar berarti "benar 70% dari waktu".
+- [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
+      per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
+- [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
+      tapi **HANYA mengirim Telegram** (pair, arah, confidence, entry, SL,
+      TP, fitur pendukung) + log semua sinyal ke SQLite. Tidak ada order.
+- [ ] Evaluasi retrospective otomatis: bandingkan sinyal terkirim vs harga
+      aktual N-menit kemudian → hitung presisi & profit factor sinyal.
+
+**Gate Fase 2 (wajib sebelum lanjut):**
+- Model beat baseline di walk-forward out-of-sample (accuracy & macro F1).
+- ≥3–4 minggu sinyal berjalan dan tercatat; profit factor sinyal >1.3
+  pada evaluasi paper, atau presisi arah terukur konsisten.
+- Sinyal tidak spam: jumlah sinyal per hari masuk akal, cooldown bekerja.
+- Jika setelah 2–3 iterasi model masih kalah dari baseline → **decision
+  point**: pivot ke timeframe lebih tinggi (15m/1h), fitur lebih
+  sederhana, atau model lebih sederhana (mis. gradient boosting di atas
+  fitur yang sama). Jangan memaksakan DL kalau datanya memang belum cukup.
+
+## Fase 3 — Paper Trading End-to-End · ~2–4 minggu
+
+**Tujuan: mesin eksekusi terbukti BENAR — masih tanpa uang nyata
+(testnet spot / demo futures `demo.binance.com`).**
+
+- [ ] **Rekonsiliasi posisi**: sumber kebenaran status posisi = fill
+      exchange (fetch open orders/positions tiap siklus), bukan asumsi
+      in-memory. Bug "74 trades PnL 0.0" harus tuntas di sini.
+- [ ] Verifikasi partial take-profit & trailing stop terhadap harga
+      testnet nyata, bukan harga asumsi.
+- [ ] Ukur slippage nyata (market order di testnet) dan bandingkan dengan
+      asumsi `backtest.slippage` — kalau beda jauh, backtest diperbaiki.
+- [ ] Dashboard menampilkan posisi & PnL langsung dari exchange.
+- [ ] **Kill switch manual via Telegram command**: `/stop` (halt sinyal
+      baru) dan `/flatten` (tutup semua posisi). Wajib teruji.
+- [ ] Orchestrator persist features (fix recompute tiap siklus —
+      `AGENT.md` §6.2) supaya loop live hemat CPU di VPS.
+
+**Gate Fase 3:** ≥4 minggu paper trading tanpa mismatch posisi; hasil
+paper (PF, win rate, drawdown) konsisten dengan backtest — degradasi
+<30%; drawdown terkendali di batas config; kill switch teruji berkali
+kali.
+
+## Fase 4 — Auto-Trade Dana Kecil · ~2–4 minggu · **GOAL #2: AUTO-TRADE**
+
+**Hanya setelah Gate Fase 3. Tidak bisa dinegosiasikan.**
+
+- [ ] Checklist go-live (ditulis di README + harus dicentang semua):
+  model beat baseline · paper trading 4 minggu sehat · notifikasi jalan ·
+  kill switch teruji · retrain terjadwal jalan.
+- [ ] Hard caps konservatif di `config.yaml` (lebih ketat dari sekarang):
+  ≤1–2% equity per posisi, leverage ≤2x, maksimal 3 posisi concurrent,
+  daily drawdown 3% → halt, weekly 6% → halt + alert Telegram.
+- [ ] Dana kecil yang **siap hilang 100%** (mis. $100–200).
+- [ ] Audit log setiap order (alasan sinyal, fitur saat entry, harga fill
+  vs sinyal) + notifikasi Telegram untuk semua event.
+- [ ] Review harian minggu pertama — auto-trade diberhentikan jika
+  perilaku menyimpang dari paper trading.
+
+**Gate Fase 4:** 2–4 minggu live kecil dengan perilaku sesuai paper
+(eksekusi, PnL, drawdown) tanpa insiden.
+
+## Fase 5 — Operasional & Skalabilitas · berkelanjutan
+
+- [ ] Docker + CI (pytest + lint di setiap push).
+- [ ] Retraining terjadwal otomatis + **monitor drift** (bandingkan
+  performa model di window data terbaru vs saat dilatih; drift besar →
+  alert + auto-halt sinyal).
+- [ ] Deployment PM2/Docker yang tidak hardcode path python3.9.
+- [ ] Tambah pair **satu per satu**, hanya di fase ini, dengan evaluasi
+  sinyal per pair dulu (bukan langsung auto-trade).
+- [ ] (Opsional) Registry strategi: >1 model/timeframe dengan alokasi.
+
+---
+
+## Ringkasan & Estimasi
+
+| Fase | Keluaran | Estimasi* |
+|---|---|---|
+| 0 Stabilisasi | Repo konsisten, skew label hilang | 1–2 hari |
+| 1 Fondasi Data | Dataset bersih + QA | 1–2 minggu |
+| 2 Signal MVP | **Bot sinyal Telegram** ✅ Goal #1 | 2–4 minggu |
+| 3 Paper Trading | Eksekusi terverifikasi + kill switch | 2–4 minggu |
+| 4 Live Kecil | **Auto-trade** ✅ Goal #2 | 2–4 minggu |
+| 5 Operasional | Maintainable & bisa dikembangkan | berkelanjutan |
+
+\* Estimasi mengasumsikan kerja sampingan (beberapa jam per hari di
+akhir pekan + bot berjalan background). Total realistis **~2–3 bulan**
+sampai live kecil. Kalau dikerjakan full-time bisa dipersingkat —
+yang tidak boleh dipersingkat adalah **durasi observasi** di Gate
+Fase 2 dan 3 (butuh minggu berjalan sungguhan, bukan jam kerja).
+
+## Risiko Utama & Mitigasi
+
+1. **Model mungkin tidak akan beat baseline di 5m** (noise sangat tinggi,
+   data cuma ~60 hari). Mitigasi: decision point di Gate Fase 2 — pivot
+   timeframe/fitur/model. Ini hasil normal, bukan kegagalan proyek.
+2. **Slippage + fee memakan edge kecil** di scalping. Mitigasi: diukur
+   nyata di Fase 3; kalau PF anjlok vs backtest, naikkan target timeframe.
+3. **Fill exchange ≠ asumsi internal** (bug 74 trades). Mitigasi:
+   rekonsiliasi jadi item pertama Fase 3, bukan tambahan belakangan.
+4. **Overfitting ritual**: semua keputusan threshold diambil dari
+   walk-forward out-of-sample, bukan dari hasil test set yang sama
+   berkali-kali.
+
+## Cara Fase Dieksekusi
+
+Saat sebuah fase mau dikerjakan:
+
+1. Buat rencana implementasi detail **khusus fase itu** (task-by-task,
+   test-first, checkbox) yang merefer ke dokumen ini.
+2. Kerjakan task demi task dengan test hijau per task, commit sering.
+3. Cek Gate sebelum menyatakan fase selesai.
+4. Update `AGENT.md` §2 (status) dan tabel di atas saat fase tuntas.

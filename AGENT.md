@@ -1,0 +1,179 @@
+# AGENT.md — Panduan Operasional untuk AI Agent di Repo Ini
+
+> Dokumen ini untuk AI coding agent (atau manusia baru) yang akan bekerja di
+> `bot-cryptov2`. Baca sampai selesai sebelum mengubah apa pun. Kondisi repo
+> berubah → update file ini juga. Terakhir diperbarui: 2026-11-30.
+
+---
+
+## 1. Apa Proyek Ini
+
+Bot trading crypto berbasis deep learning (ensemble CNN-LSTM + Transformer)
+dengan pipeline end-to-end:
+
+1. **Data** — scrape OHLCV (5m/15m), orderbook, sentiment berita, on-chain
+2. **Fitur** — ~254 fitur (indikator teknikal, multi-timeframe, sentiment, orderbook)
+3. **Model** — ensemble PyTorch, output multi-task: direction (Long/Short/Neutral), magnitude, confidence
+4. **Sinyal** — prediksi → `TradeSignal` + filter (cooldown, confidence, magnitude)
+5. **Eksekusi** — risk manager → order via ccxt ke Binance (spot + futures)
+6. **Evaluasi** — backtest engine event-driven, walk-forward, Monte Carlo
+
+Target jangka panjang: **bot sinyal trading** + **auto-trade**. Urutan kerja
+selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
+
+## 2. Status Saat Ini (jujur — baca dulu)
+
+- **Kode: lengkap dan modular.** Semua modul ada dan jalan: `storage/`, `scrapers/`,
+  `features/`, `models/`, `signals/`, `execution/`, `backtest/`, `monitoring/`,
+  `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
+- **Model: SUDAH DILATIH, hasilnya BURUK.** Run terakhir (Juni 2026, lihat
+  `train_output.txt`): test accuracy **~20%** — di bawah baseline "selalu
+  neutral" (~63%), macro F1 ~0.20, magnitude MAE 1.9% padahal target
+  take-profit cuma 0.5–1.2%. **Model belum punya edge. Jangan dipakai untuk
+  keputusan trading nyata.**
+- **Data: ~55 hari** OHLCV 5m/15m untuk 17 pair (banyak meme coin), plus
+  orderbook snapshot dan SQLite sentiment. Duplikat di dua pohon:
+  `data/ohlcv/` dan `data/raw/ohlcv/` (isi identik).
+- **Live loop: pernah jalan di testnet** (Juni 2026, selalu beberapa menit
+  lalu dimatikan). `data/state.json` mencatat 74 trades dengan PnL 0.0 semua
+  dan durasi rata-rata <1 detik — kemungkinan besar jejak rollback
+  `close_reason="execution_failed"` (order gagal, tapi tetap tercatat
+  sebagai trade tertutup). **Posisi belum pernah direkonsiliasi dengan fill
+  exchange yang sebenarnya.**
+- **Proyek dorman sejak Juni 2026.** Git remote:
+  `github.com/faturrahmanalharitszoe/bot-cryptov2`.
+
+## 3. Perintah
+
+```bash
+cd bot-cryptov2
+python -m venv venv
+venv\Scripts\activate              # Windows (Linux: source venv/bin/activate)
+pip install -r requirements.txt
+
+# Alur kerja utama
+python main.py --mode scrape       # ambil/refresh data historis
+python main.py --mode train        # latih ulang ensemble
+python main.py --mode backtest     # simulasi + analytics + Monte Carlo
+python main.py --mode testnet      # live loop di Binance testnet/demo
+python main.py --mode live         # UANG NYATA — jangan dijalankan (lihat §7)
+
+# Test
+pytest tests/ -v
+pytest tests/test_risk_manager.py -v
+
+# Dashboard
+streamlit run monitoring/dashboard.py
+
+# Deploy VPS (yang pernah dipakai, via PM2)
+pm2 start ecosystem.config.js
+```
+
+Secret (API key) hanya di `.env` — template di `.env.example`.
+
+## 4. Peta Kode (alur data)
+
+```
+scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ──▶ models/predictor.py
+                                          │
+                                          ▼
+                              signals/generator.py + filters.py
+                                          │
+                                          ▼
+                    execution/risk_manager.py ──▶ execution/exchange.py (ccxt)
+                                          │
+                                          ▼
+                            orchestrator.py (APScheduler) ──▶ monitoring/
+```
+
+| File | Peran |
+|---|---|
+| `main.py` | CLI entry: 5 mode (backtest/testnet/live/train/scrape) |
+| `orchestrator.py` | Loop live: scrape → sinyal → eksekusi → trailing stop → save state |
+| `config.yaml` | SEMUA parameter trading/risk/model/sinyal. Jangan hardcode |
+| `storage/config.py` | Singleton `Config` — gabungan `config.yaml` + `.env` |
+| `features/pipeline.py` | Semua feature engineering + normalisasi z-score (kolom `_norm`) |
+| `features/technical.py` | Indikator dihitung manual dengan pandas/numpy (BUKAN pandas_ta) |
+| `models/ensemble.py` | EnsembleModel 3 cabang + head multi-task + load checkpoint |
+| `models/trainer.py` | Training loop (focal loss, sampler, early stopping, checkpoint) |
+| `signals/generator.py` | Prediksi → `TradeSignal` (BUY/SELL/LONG/SHORT/CLOSE/HOLD) |
+| `execution/risk_manager.py` | Sizing, SL/TP, drawdown halt — otoritas utama sebelum order |
+| `backtest/engine.py` | Simulasi bar-by-bar dengan komisi + slippage |
+
+## 5. Konvensi
+
+- **Python: target 3.9** (VPS `/usr/local/bin/python3.9`, `pyarrow==14.0.2`
+  dipin khusus untuk itu). Venv lokal saat ini Python 3.14 — waspadai
+  dependency yang beda perilaku antar versi.
+- **Config**: parameter apa pun masuk `config.yaml`; secret masuk `.env`.
+  Akses via `get_config()`, jangan pernah hardcode angka trading di kode.
+- **Checkpoint model** (`models/saved/*.pt`) **tidak ikut git** (di-ignore).
+  Deploy butuh re-train di tempat, atau transfer file manual, atau lewat
+  `colab_train.ipynb` (GPU Colab gratis).
+- **Test dulu**: setiap ubah modul, jalankan test terkait sebelum lanjut.
+  Minimum untuk area eksekusi:
+  `pytest tests/test_risk_manager.py tests/test_position_tracker.py -v`.
+- **Log**: `monitoring/logger.py` (Rich + rotating file). Format konsisten,
+  jangan `print()`.
+
+## 6. Gotchas (jebakan yang sudah ketahuan)
+
+1. **Train/serve skew — masalah paling penting sebelum retrain berikutnya.**
+   Definisi label & window tidak konsisten di tiga tempat:
+   - `features/pipeline.py::compute_for_training` → horizon **12 bar** (60 m
+     @5m), threshold ±**0.8%**
+   - `main.py::run_backtest` (quick-train) → horizon **6 bar** (30 m),
+     threshold ±**0.3%**
+   - `config.yaml` `input_window: 20`, tapi checkpoint terakhir dilatih
+     dengan window **30** (lihat `train_output.txt`)
+   - `orchestrator.py:174` pakai `primary_tf = timeframes[-1]` (**15m**),
+     sementara backtest pakai **5m**
+
+   Satu-kan ke satu blok config sebelum training berikutnya (ini item
+   Fase 0 di roadmap).
+2. **Orchestrator tidak pernah save features.** `_job_generate_signals`
+   memanggil `load_features()` (hampir selalu kosong) lalu compute ulang
+   seluruh pipeline tiap siklus — berat di CPU. Compute hasilnya juga tidak
+   di-persist.
+3. **Windows Defender kadang karantina file `.pt`** saat trainer menyimpan
+   checkpoint — makanya ada `EnsembleModel.find_latest_checkpoint()` dan
+   ekstensi `.pt` bukan `.pth`. Kalau model "hilang" setelah training,
+   cek quarantine Defender dulu.
+4. **Binance bisa geo-block** dari beberapa jaringan —
+   `scrapers/ohlcv_scraper.py` otomatis fallback ke **yfinance**
+   (limit history 5m = 60 hari; itu sebabnya `history_days: 55`).
+5. **Path log dobel**: `logs/logs/bot.log` (nesting dari konfigurasi
+   logging). Seharusnya `logs/bot.log`.
+6. **Dokumentasi OUTDATED** — `README.md` dan `plans/architecture.md`
+   masih menyebut mode swing 1h/4h window 90, library `pandas_ta`
+   (aktual: indikator manual pandas/numpy; requirements memasang `ta`
+   tapi kode tidak mengimpornya), dan struktur file yang tidak persis
+   match. **Percaya kode + file ini, bukan README.**
+7. **`data/state.json` ter-track di git** dan berubah tiap run —
+   sebaiknya di-ignore.
+8. **`ecosystem.config.js` belum ter-track** dan hardcode
+   `/usr/local/bin/python3.9` — tidak jalan di Windows tanpa diedit.
+9. **Data duplikat** `data/ohlcv/` vs `data/raw/ohlcv/` — parquet_store
+   menulis ke keduanya; pilih satu saat refactor storage.
+
+## 7. Safety (WAJIB)
+
+- **JANGAN jalankan `--mode live`.** Model belum profitable (lihat §2) dan
+  eksekusi belum direkonsiliasi dengan fill exchange. Live hanya setelah
+  semua gate di `plans/roadmap.md` Fase 4 terpenuhi.
+- **Jangan commit** `.env`, API key, atau checkpoint `.pt`.
+- Sebelum menyentuh `execution/`, `risk_manager.py`, atau `orchestrator.py`:
+  jalankan test risk + position tracker, dan pastikan `trading.mode` tetap
+  `backtest`/`testnet` di `config.yaml`.
+- Ubah parameter risk hanya via `config.yaml` — angka di sana sudah
+  konsisten antara `signal.position_size_pct` dan `risk.max_position_pct`;
+  jangan ubah satu tanpa yang lain.
+
+## 8. Dokumen Terkait
+
+| File | Isi |
+|---|---|
+| [`plans/roadmap.md`](plans/roadmap.md) | **Rencana ke depan** — dari kondisi sekarang ke bot sinyal + auto-trade. Mulai dari sini untuk "apa selanjutnya" |
+| [`plans/architecture.md`](plans/architecture.md) | Desain arsitektur awal (sebagian outdated) |
+| `README.md` | Referensi cepat (outdated di beberapa bagian, lihat §6) |
+| `train_output.txt` | Log training terakhir + hasil evaluasi test |

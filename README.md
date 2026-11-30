@@ -1,6 +1,10 @@
-# Bot-CryptoV2 — Deep Learning Swing Trading Bot
+# Bot-CryptoV2 — Deep Learning Scalping Trading Bot
 
-A modular, production-grade crypto swing trading bot powered by a **CNN-LSTM + Transformer ensemble** deep learning model. It scrapes multi-source data, generates trading signals, and executes trades across both **spot and futures** markets on Binance.
+A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** deep learning model. It scrapes multi-source data (5m/15m OHLCV, order book depth, news sentiment), generates trade signals, executes them on Binance **spot and futures**, and replays the whole pipeline in an event-driven backtester.
+
+> **Status: prototype — belum layak live.** Model terakhir belum punya edge
+> (lihat [`AGENT.md`](AGENT.md) §2). Panduan kerja untuk agent: [`AGENT.md`](AGENT.md).
+> Rencana ke depan: [`plans/roadmap.md`](plans/roadmap.md).
 
 ---
 
@@ -41,10 +45,10 @@ A modular, production-grade crypto swing trading bot powered by a **CNN-LSTM + T
 
 | Category | Description |
 |----------|-------------|
-| **Multi-Source Scraping** | OHLCV klines (5m/15m/1h/4h), order book depth, news sentiment, on-chain whale data |
+| **Multi-Source Scraping** | OHLCV klines (5m/15m, base 5m), order book depth, news sentiment, on-chain whale data |
 | **Deep Learning Ensemble** | CNN-LSTM (local patterns + temporal deps) + Transformer (complex relationships) → multi-task head |
-| **Spot & Futures Switching** | Spot long for moderate confidence; Futures long for high confidence (>0.85); Futures short always |
-| **Risk Management** | Position sizing (5% max), trailing stop-loss (2%), scaled take-profit (3 levels), drawdown halts |
+| **Spot & Futures Switching** | Spot long for moderate confidence; Futures long for high confidence (>0.85); Futures short always; leverage up to 5x |
+| **Risk Management** | Position sizing (15% max), trailing stop-loss (0.3%), scaled take-profit (0.5% / 0.8% / 1.2%), drawdown halts (5% daily / 10% weekly) |
 | **Backtesting** | Event-driven simulation with slippage, commissions, walk-forward validation, Monte Carlo simulation |
 | **Monitoring** | Real-time Streamlit dashboard + Telegram notifications for trades and alerts |
 | **Extensible** | Modular architecture — swap models, add scrapers, customize filters independently |
@@ -83,11 +87,11 @@ For detailed architecture diagrams and module descriptions, see [`plans/architec
 |-----------|-----------|---------|
 | Exchange API | [ccxt](https://github.com/ccxt/ccxt) | Unified Binance spot + futures interface |
 | Deep Learning | [PyTorch](https://pytorch.org/) | CNN-LSTM + Transformer ensemble model |
-| Technical Analysis | [pandas_ta](https://github.com/twopirllc/pandas_ta) | 20+ indicators (RSI, MACD, ATR, Bollinger, etc.) |
+| Technical Analysis | [`ta`](https://github.com/bukosabino/ta) + pandas | Advanced indicators (ADX, Aroon, Ichimoku, CCI, MFI, VWAP); core indicators dihitung manual dengan pandas |
 | Data Storage | [PyArrow](https://arrow.apache.org/) + [SQLite](https://docs.python.org/3/library/sqlite3.html) | Parquet for time-series, SQLite for sentiment/trades |
 | Scheduling | [APScheduler](https://apscheduler.readthedocs.io/) | Orchestrating live scraping and signal generation |
 | Dashboard | [Streamlit](https://streamlit.io/) | Real-time monitoring dashboard |
-| Notifications | [python-telegram-bot](https://python-telegram-bot.org/) | Trade alerts and daily summaries |
+| Notifications | Telegram Bot API via `requests` | Trade alerts and daily summaries (tanpa library tambahan) |
 | Configuration | [PyYAML](https://pyyaml.org/) + [python-dotenv](https://github.com/theskumar/python-dotenv) | YAML config + .env secrets |
 | Logging | [Rich](https://github.com/Textualize/rich) | Beautiful terminal logging with rotation |
 | Testing | [pytest](https://docs.pytest.org/) | Unit and integration tests |
@@ -102,7 +106,9 @@ bot-cryptov2/
 ├── orchestrator.py            # LiveOrchestrator — APScheduler event loop
 ├── config.yaml                # All trading, model, risk, and scraping parameters
 ├── .env.example               # Template for API keys and secrets
-├── requirements.txt           # Python dependencies
+├── requirements.txt           # Python dependencies (dev)
+├── requirements-vps.txt       # Pinned dependencies untuk VPS Python 3.9
+├── AGENT.md                   # Panduan operasional untuk AI agent / developer baru
 │
 ├── storage/                   # Data access layer
 │   ├── config.py              # Config singleton (loads config.yaml + .env)
@@ -111,7 +117,7 @@ bot-cryptov2/
 │
 ├── scrapers/                  # Data collection modules
 │   ├── base_scraper.py        # Abstract base with rate limiting
-│   ├── ohlcv_scraper.py       # Binance kline scraper (5m/15m/1h/4h)
+│   ├── ohlcv_scraper.py       # Binance kline scraper (5m/15m; fallback yfinance)
 │   ├── orderbook_scraper.py   # Order book depth scraper
 │   ├── sentiment_scraper.py   # News/reddit sentiment scraper
 │   └── onchain_scraper.py     # Whale alert / on-chain data scraper
@@ -160,13 +166,16 @@ bot-cryptov2/
 │   └── test_integration.py    # Full pipeline integration tests
 │
 ├── data/                      # Data directories (git-ignored contents)
-│   ├── raw/                   # Raw OHLCV, orderbook Parquet files
-│   └── features/              # Computed feature Parquet files
+│   ├── ohlcv/                 # OHLCV Parquet per pair per timeframe
+│   ├── orderbook/             # Order book snapshots
+│   ├── raw/                   # Raw OHLCV/orderbook + sentiment SQLite
+│   └── state.json             # Runtime state (git-ignored)
 │
-├── models/saved/              # Saved model checkpoints (.pt files)
-├── logs/                      # Rotating log files
-└── plans/                     # Architecture documentation
-    └── architecture.md
+├── models/saved/              # Saved model checkpoints (.pt files, git-ignored)
+├── logs/                      # Rotating log files (git-ignored)
+└── plans/                     # Architecture & roadmap documentation
+    ├── architecture.md
+    └── roadmap.md
 ```
 
 ---
@@ -175,7 +184,7 @@ bot-cryptov2/
 
 ### Prerequisites
 
-- **Python 3.11+** (recommended 3.12)
+- **Python 3.9+** (VPS memakai 3.9; dev disarankan 3.12)
 - **Git** (for cloning)
 - **CUDA GPU** (optional, for faster training — CPU works but is slower)
 
@@ -186,7 +195,14 @@ cd bot-cryptov2
 python -m venv venv
 venv\Scripts\activate        # Windows
 # source venv/bin/activate  # Linux/Mac
+
+# Dev / lokal:
 pip install -r requirements.txt
+# VPS Python 3.9 (tanpa compile dari source):
+# pip install -r requirements-vps.txt
+
+# PyTorch CPU-only (opsional, tanpa GPU):
+# pip install torch --index-url https://download.pytorch.org/whl/cpu
 ```
 
 ### 2. Configure Environment
@@ -248,7 +264,7 @@ All secrets are stored in `.env` (never committed to git). See [`.env.example`](
 | `CUDA_VISIBLE_DEVICES` | Optional | GPU device ID (default: `0`) |
 
 **Getting Binance Testnet Keys:**
-1. Go to [testnet.binancefuture.com](https://testnet.binancefuture.com)
+1. Spot: [testnet.binance.vision](https://testnet.binance.vision) · Futures (mock): [demo.binance.com](https://demo.binance.com)
 2. Log in with GitHub
 3. Generate API key and secret
 4. Copy them to your `.env` file
@@ -260,74 +276,79 @@ All secrets are stored in `.env` (never committed to git). See [`.env.example`](
 ```yaml
 trading:
   mode: backtest          # backtest | testnet | live
-  pairs:                  # Trading pairs to monitor
+  pairs:                  # Trading pairs to monitor (13 pair scalping)
     - BTC/USDT
     - ETH/USDT
     - SOL/USDT
-  timeframes:             # Candle timeframes to scrape
+  timeframes:             # 5m = base; 15m = konteks tren
     - 5m
     - 15m
-    - 1h
-    - 4h
-  default_market: spot    # spot | futures — default market
-  max_leverage: 3         # Maximum leverage for futures (1-3x)
+  base_timeframe: 5m      # timeframe fitur/sinyal/backtest (harus ada di timeframes)
+  default_market: futures # spot | futures — default market
+  max_leverage: 5         # Maximum leverage for futures
 ```
 
 #### `model` — Deep Learning Model
 
 ```yaml
 model:
-  input_window: 90              # Number of timesteps to look back
-  retrain_interval_hours: 24    # Retrain model every N hours
-  ensemble_weights:             # Weight of each branch in ensemble
-    cnn_lstm: 0.35
-    transformer: 0.35
-    mlp_head: 0.30
-  cnn:                          # CNN branch configuration
-    filters: [64, 128]
+  input_window: 30             # Harus sama dengan checkpoint yang dipakai
+  labels:                      # Sumber tunggal label training/backtest
+    horizon_bars: 12           # prediksi 12 bar ke depan (60 menit @5m)
+    neutral_threshold: 0.008   # |future_return| ≤ 0.8% → Neutral
+  retrain_interval_hours: 24   # Retrain model every N hours
+  # CNN-LSTM branch — versi ringan untuk training CPU
+  cnn:
+    filters: [32, 64]
     kernel_sizes: [3, 5]
     dropout: 0.3
-  lstm:                         # LSTM branch configuration
-    hidden_size: 128
+  lstm:
+    hidden_size: 64
+    num_layers: 1
+    dropout: 0.2
+    bidirectional: false
+    attention: false
+  transformer:
+    d_model: 64
+    nhead: 4
     num_layers: 2
-    dropout: 0.3
-    bidirectional: true
-    attention: true
-  transformer:                  # Transformer branch configuration
-    d_model: 128
-    nhead: 8
-    num_layers: 4
-    dim_feedforward: 256
+    dim_feedforward: 128
     dropout: 0.1
-  training:                     # Training hyperparameters
-    batch_size: 64
-    epochs: 100
+  training:
+    batch_size: 256
+    epochs: 50
     learning_rate: 0.001
     weight_decay: 0.0001
     scheduler: cosine           # cosine | step | plateau
-    early_stopping_patience: 15
+    early_stopping_patience: 10
     validation_split: 0.15
-    test_split: 0.1
+    test_split: 0.10
+    use_class_weights: false
+    use_weighted_sampler: true  # balanced mini-batches
+    label_smoothing: 0.1
+    focal_loss_gamma: 2.0
+    early_stopping_metric: macro_f1
 ```
 
 #### `signal` — Signal Generation
 
 ```yaml
 signal:
-  confidence_threshold: 0.70    # Minimum model confidence to generate signal
-  magnitude_threshold: 0.005    # 0.5% minimum expected price move
-  cooldown_minutes: 30          # Minimum time between signals per pair
+  confidence_threshold: 0.35    # Sedikit di atas random (0.33) — lebih banyak sinyal scalp
+  magnitude_threshold: 0.0003   # 0.03% minimum expected price move
+  cooldown_minutes: 5           # 1 bar (5m) — high-frequency scalp signals
+  position_size_pct: 0.15       # harus sama dengan risk.max_position_pct
 ```
 
 #### `risk` — Risk Management
 
 ```yaml
 risk:
-  max_position_pct: 0.05        # Max 5% of portfolio per trade
-  max_concurrent_positions: 3   # Maximum simultaneous open positions
-  stop_loss_pct: 0.02           # 2% trailing stop-loss
-  take_profit_levels: [0.03, 0.05, 0.08]   # TP levels (3%, 5%, 8%)
-  take_profit_weights: [0.4, 0.35, 0.25]   # % of position to close at each TP
+  max_position_pct: 0.15        # Max 15% of portfolio per scalp trade
+  max_concurrent_positions: 8   # Maximum simultaneous open positions
+  stop_loss_pct: 0.003          # 0.3% trailing stop-loss (tight scalp risk)
+  take_profit_levels: [0.005, 0.008, 0.012]   # TP levels (0.5%, 0.8%, 1.2%)
+  take_profit_weights: [0.5, 0.3, 0.2]       # % of position to close at each TP
   max_daily_drawdown_pct: 0.05  # 5% daily drawdown halts trading
   max_weekly_drawdown_pct: 0.10 # 10% weekly drawdown halts trading
 ```
@@ -336,7 +357,7 @@ risk:
 
 ```yaml
 exchange:
-  testnet: true                 # Use Binance testnet
+  testnet: true                 # Spot: testnet.binance.vision; Futures: demo.binance.com (mock)
   rate_limit_per_minute: 1200   # API rate limit
   order_type: limit             # limit | market
   slippage_pct: 0.001           # Expected slippage (0.1%)
@@ -347,8 +368,8 @@ exchange:
 ```yaml
 scraping:
   ohlcv:
-    history_days: 90            # Initial history to fetch
-    update_interval_sec: 300    # Scrape every 5 minutes
+    history_days: 55            # yfinance 5m limit is 60d — stay safely within
+    update_interval_sec: 60     # Scrape every minute
   orderbook:
     depth: 20                   # Order book levels
     update_interval_sec: 60     # Scrape every minute
@@ -364,14 +385,14 @@ scraping:
 
 ```yaml
 backtest:
-  start_date: "2024-01-01"      # Backtest start date
-  end_date: "2025-05-31"        # Backtest end date
+  start_date: "2026-04-01"      # Backtest start date
+  end_date: "2026-06-08"        # Backtest end date
   initial_capital: 10000.0      # Starting capital in USDT
   commission_spot: 0.001        # Spot commission (0.1%)
-  commission_futures: 0.0002    # Futures commission (0.02%)
-  slippage: 0.0005              # Simulated slippage (0.05%)
+  commission_futures: 0.0004    # Futures taker (0.04%)
+  slippage: 0.0003              # Simulated slippage (0.03%)
   walk_forward:                 # Walk-forward validation
-    train_months: 6
+    train_months: 1
     test_months: 1
     step_months: 1
 ```
@@ -414,7 +435,9 @@ python main.py --mode <MODE> [OPTIONS]
 
 ### Backtest Mode
 
-Runs an event-driven simulation over historical data:
+Replays the pipeline over historical data using an **explicitly trained checkpoint**
+(`models/saved/ensemble_best.pt`). Backtest **tidak** akan melatih model diam-diam —
+jika checkpoint tidak ada, proses berhenti dengan pesan error.
 
 ```bash
 python main.py --mode backtest
@@ -445,10 +468,11 @@ python main.py --mode train
 
 **What it does:**
 1. Loads and prepares features from historical data
-2. Creates sliding windows for time-series input
-3. Trains the CNN-LSTM + Transformer ensemble
-4. Uses cosine annealing LR scheduler with early stopping
-5. Saves the best model checkpoint to `models/saved/`
+2. Creates sliding windows for time-series input (`model.input_window`)
+3. Builds direction/magnitude labels dari `model.labels` (horizon & threshold)
+4. Trains the CNN-LSTM + Transformer ensemble
+5. Uses cosine annealing LR scheduler with early stopping (metric: macro F1)
+6. Saves the best model checkpoint to `models/saved/`
 
 **Training tips:**
 - Ensure you have at least 90 days of scraped data
@@ -479,7 +503,7 @@ python main.py --mode testnet
 ```
 
 **What it does:**
-1. Connects to `testnet.binancefuture.com` via ccxt
+1. Connects to Binance testnet (spot: `testnet.binance.vision`, futures: `demo.binance.com` mock)
 2. Starts the LiveOrchestrator with APScheduler
 3. Periodically scrapes data, computes features, generates signals
 4. Executes trades on testnet with simulated money
@@ -543,7 +567,7 @@ All scrapers inherit from [`scrapers/base_scraper.py`](scrapers/base_scraper.py)
 
 | Scraper | File | Data |
 |---------|------|------|
-| OHLCV | [`scrapers/ohlcv_scraper.py`](scrapers/ohlcv_scraper.py) | Binance klines (5m/15m/1h/4h) |
+| OHLCV | [`scrapers/ohlcv_scraper.py`](scrapers/ohlcv_scraper.py) | Binance klines 5m/15m (fallback yfinance) |
 | Order Book | [`scrapers/orderbook_scraper.py`](scrapers/orderbook_scraper.py) | Bid/ask depth snapshots |
 | Sentiment | [`scrapers/sentiment_scraper.py`](scrapers/sentiment_scraper.py) | CryptoPanic + Reddit news |
 | On-Chain | [`scrapers/onchain_scraper.py`](scrapers/onchain_scraper.py) | Whale alerts and large transfers |
@@ -555,14 +579,14 @@ All scrapers inherit from [`scrapers/base_scraper.py`](scrapers/base_scraper.py)
 1. **Technical indicators** ([`features/technical.py`](features/technical.py)): RSI, MACD, ATR, Bollinger Bands, EMA/SMA, Stochastic, OBV, MFI, ADX, CCI, Williams %R, Ichimoku
 2. **Sentiment features** ([`features/sentiment_features.py`](features/sentiment_features.py)): Aggregated sentiment scores, news volume
 3. **Order book features** ([`features/orderbook_features.py`](features/orderbook_features.py)): Bid/ask imbalance, spread, depth pressure
-4. **Multi-timeframe merge** ([`features/multi_timeframe.py`](features/multi_timeframe.py)): Merges 5m/15m/1h/4h features with forward-fill alignment
+4. **Multi-timeframe merge** ([`features/multi_timeframe.py`](features/multi_timeframe.py)): Merges fitur per timeframe (5m base + 15m konteks) dengan forward-fill alignment
 
 ### Deep Learning Models
 
 The ensemble model ([`models/ensemble.py`](models/ensemble.py)) combines three branches:
 
 ```
-Input Features (90 timesteps × N features)
+Input Features (30 timesteps × N features)
         │
         ├─── CNN Branch ──────────────▶ [Local patterns]
         │    (Conv1D layers)                │
@@ -594,10 +618,13 @@ Input Features (90 timesteps × N features)
 
 | Model Output | Signal Decision |
 |-------------|-----------------|
-| Long + High confidence (>0.85) | LONG via **futures** with leverage |
+| Long + High confidence (>0.85) | LONG via **futures** with leverage (up to 5x) |
 | Long + Moderate confidence | LONG via **spot** |
 | Short | SHORT via **futures** (always) |
 | Neutral or Low confidence | HOLD (no trade) |
+
+Threshold confidence/magnitude berasal dari `config.yaml` (`signal.confidence_threshold`,
+`signal.magnitude_threshold`) — untuk mode scalping nilainya lebih rendah dari mode swing.
 
 **[`signals/filters.py`](signals/filters.py)** — [`SignalFilter`](signals/filters.py:56) applies pre-trade filters:
 
@@ -741,12 +768,12 @@ Model Prediction → Direction + Confidence + Magnitude
                     └─────┬─────┘
                           │
                     ┌─────┴─────┐
-                    │   Long    │──▶ conf > 0.85? ──▶ YES ──▶ Futures LONG (leverage 1-3x)
+                    │   Long    │──▶ conf > 0.85? ──▶ YES ──▶ Futures LONG (leverage 1-5x)
                     │           │                   └─ NO  ──▶ Spot LONG
                     └─────┬─────┘
                           │
                     ┌─────┴─────┐
-                    │   Short   │──▶ Futures SHORT (always, leverage 1-3x)
+                    │   Short   │──▶ Futures SHORT (always, leverage 1-5x)
                     └───────────┘
 ```
 
@@ -765,7 +792,7 @@ pytest tests/ -v
 
 **`ccxt` connection errors:**
 - Check your API keys in `.env`
-- Ensure testnet keys are for `testnet.binancefuture.com`
+- Ensure testnet keys are untuk spot (`testnet.binance.vision`) / futures mock (`demo.binance.com`)
 - Check if Binance testnet is available (sometimes down for maintenance)
 
 **Model training is very slow:**
@@ -774,10 +801,11 @@ pytest tests/ -v
 - Use fewer trading pairs during development
 
 **Backtest shows no trades:**
+- Pastikan model sudah ada: `python main.py --mode train` (backtest tidak auto-train)
 - Ensure you have scraped data: `python main.py --mode scrape`
-- Check `signal.confidence_threshold` — try lowering it (e.g., 0.60)
-- Check `signal.magnitude_threshold` — try lowering it (e.g., 0.003)
-- Ensure model is trained: `python main.py --mode train`
+- Check `signal.confidence_threshold` — try lowering it (e.g., 0.35)
+- Check `signal.magnitude_threshold` — try lowering it (e.g., 0.0003)
+- Pastikan `trading.base_timeframe` sama dengan timeframe yang dipakai training
 
 **Telegram notifications not working:**
 - Verify `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`

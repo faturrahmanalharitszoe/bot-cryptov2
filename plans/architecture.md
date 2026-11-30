@@ -1,8 +1,12 @@
-# Bot-CryptoV2: Deep Learning Swing Trading Bot — Architecture
+# Bot-CryptoV2: Deep Learning Scalping Trading Bot — Architecture
+
+> Catatan: dokumen ini adalah desain arsitektur awal. Angka parameter konkret
+> (input window, label, risk) bisa berubah — sumber kebenarannya selalu
+> `config.yaml` dan kode. Rencana pekerjaan: [`roadmap.md`](roadmap.md).
 
 ## Overview
 
-A modular, deep-learning-powered crypto swing trading bot that:
+A modular, deep-learning-powered crypto scalping trading bot that:
 - Scrapes multi-source data (OHLCV, order book depth, news sentiment)
 - Uses a hybrid CNN-LSTM + Transformer ensemble for signal generation
 - Trades both **spot** and **futures** on Binance (switching based on signals)
@@ -105,7 +109,7 @@ graph TB
 
 | Module | Description | Interval |
 |--------|-------------|----------|
-| `BinanceOHLCVScraper` | Fetches klines (5m, 15m, 1h, 4h, 1d) for top N pairs | 5m cron |
+| `BinanceOHLCVScraper` | Fetches klines (5m base, 15m konteks; fallback yfinance) for top N pairs | 1m cron |
 | `OrderBookScraper` | Fetches L2 order book depth snapshots | 1m |
 | `SentimentScraper` | Scrapes crypto news (CoinTelegraph, CryptoPanic API), Reddit, Twitter/X | 15m |
 | `OnChainScraper` | Whale alerts, exchange inflows/outflows via public APIs | 30m |
@@ -141,7 +145,7 @@ bot-cryptov2/
 | **Volatility** | ATR, Bollinger Band Width, Historical Vol |
 | **Orderbook** | Bid/Ask imbalance, spread, depth pressure |
 | **Sentiment** | News sentiment score, Fear/Greed index, social volume |
-| **Multi-TF** | Features from 5m, 15m, 1h, 4h combined into single vector |
+| **Multi-TF** | Features dari 5m (base) + 15m (konteks) digabung ke satu vektor |
 | **Derived** | Price rate of change, cross-pair correlation, BTC dominance |
 
 **Feature vector per timestep:** ~80-120 features across all categories.
@@ -153,7 +157,7 @@ bot-cryptov2/
 ```mermaid
 graph LR
     subgraph Input [Input Window]
-        I1[90 timesteps x 100 features]
+        I1[30 timesteps x N features]
     end
 
     subgraph CNNBranch [CNN Branch]
@@ -212,7 +216,7 @@ graph LR
 3. **Confidence**: Model's confidence in its prediction
 
 **Training:**
-- Input: 90 timesteps × ~100 features (sliding window)
+- Input: 30 timesteps × ~250 features (sliding window)
 - Loss: Weighted combination of cross-entropy (direction) + MSE (magnitude) + BCE (confidence)
 - Optimizer: AdamW with cosine annealing LR scheduler
 - Regularization: Dropout, weight decay, early stopping
@@ -238,7 +242,7 @@ return HOLD
 **Spot vs Futures Decision Logic:**
 - **Spot**: When direction is LONG only (no leverage)
 - **Futures**: When direction is SHORT (need shorting capability), or LONG with leverage when confidence is very high (>0.85)
-- Risk-adjusted: Higher confidence → higher leverage (capped at 3x)
+- Risk-adjusted: Higher confidence → higher leverage (capped at 5x)
 
 ### 6. Trade Execution
 
@@ -289,28 +293,34 @@ graph LR
 ### 8. Configuration & Orchestration
 
 ```yaml
-# config.yaml
+# config.yaml — parameter aktual selalu di sini, bukan di dokumen ini
 trading:
   mode: backtest  # backtest | testnet | live
   pairs: [BTC/USDT, ETH/USDT, SOL/USDT, ...]
-  timeframes: [5m, 15m, 1h, 4h]
-  
+  timeframes: [5m, 15m]
+  base_timeframe: 5m
+  max_leverage: 5
+
 model:
-  input_window: 90
-  retrain_interval: 24h
-  ensemble_weights: [0.35, 0.35, 0.30]  # CNN, LSTM, Transformer
-  
+  input_window: 30          # harus sama dengan checkpoint
+  retrain_interval_hours: 24
+  labels:                   # sumber tunggal label training/backtest
+    horizon_bars: 12        # 12 × 5m = 60 menit
+    neutral_threshold: 0.008
+
 risk:
-  max_position_pct: 0.05
-  max_concurrent: 3
-  stop_loss_pct: 0.02
-  take_profit_levels: [0.03, 0.05, 0.08]
-  max_daily_drawdown: 0.05
-  
+  max_position_pct: 0.15
+  max_concurrent_positions: 8
+  stop_loss_pct: 0.003
+  take_profit_levels: [0.005, 0.008, 0.012]
+  take_profit_weights: [0.5, 0.3, 0.2]
+  max_daily_drawdown_pct: 0.05
+  max_weekly_drawdown_pct: 0.10
+
 exchange:
   testnet: true
-  api_key: ${BINANCE_TESTNET_KEY}
-  api_secret: ${BINANCE_TESTNET_SECRET}
+  order_type: limit
+  slippage_pct: 0.001
 ```
 
 ---
@@ -345,14 +355,14 @@ bot-cryptov2/
 ├── models/                      # Deep learning models
 │   ├── __init__.py
 │   ├── cnn_lstm.py              # CNN-LSTM branch
-│   ├── transformer.py           # Transformer branch
+│   ├── transformer_branch.py    # Transformer branch
 │   ├── ensemble.py              # Ensemble model combining branches
 │   ├── trainer.py               # Training loop with callbacks
 │   ├── predictor.py             # Inference wrapper
 │   └── saved/                   # Saved model checkpoints
 │       └── .gitkeep
 │
-├── signal/                      # Signal generation
+├── signals/                     # Signal generation
 │   ├── __init__.py
 │   ├── generator.py             # Raw model output → trade signals
 │   └── filters.py               # Additional signal filters
@@ -360,42 +370,42 @@ bot-cryptov2/
 ├── execution/                   # Trade execution
 │   ├── __init__.py
 │   ├── exchange.py              # ccxt wrapper for spot + futures
-│   ├── order_manager.py         # Order lifecycle management
-│   ├── position_tracker.py      # Open position tracking
-│   ├── market_decider.py        # Spot vs futures switching logic
+│   ├── position_tracker.py      # Open position tracking + trade log
 │   └── risk_manager.py          # Position sizing, stop-loss, drawdown
 │
 ├── backtest/                    # Backtesting engine
 │   ├── __init__.py
-│   ├── replayer.py              # Historical data event-driven replayer
-│   ├── simulator.py             # Simulated execution engine
+│   ├── engine.py                # Event-driven bar-by-bar simulation
 │   ├── analytics.py             # Performance metrics & reporting
-│   └── walk_forward.py          # Walk-forward validation
+│   ├── walk_forward.py          # Walk-forward validation
+│   └── monte_carlo.py           # Trade resampling
 │
-├── data/                        # Data storage
-│   ├── raw/
-│   │   ├── ohlcv/
-│   │   ├── orderbook/
-│   │   └── sentiment/
-│   └── features/
+├── data/                        # Data storage (git-ignored contents)
+│   ├── ohlcv/                   # Parquet per pair per timeframe
+│   ├── orderbook/               # Order book snapshots
+│   ├── raw/                     # Raw OHLCV/orderbook + sentiment SQLite
+│   └── state.json               # Runtime state
 │
 ├── storage/                     # Data access layer
 │   ├── __init__.py
+│   ├── config.py                # Config singleton (config.yaml + .env)
 │   ├── parquet_store.py         # Read/write Parquet files
 │   └── sqlite_store.py          # Read/write SQLite
 │
 ├── monitoring/                  # Monitoring & alerts
 │   ├── __init__.py
-│   ├── dashboard.py             # Streamlit/Gradio web dashboard
+│   ├── dashboard.py             # Streamlit web dashboard
 │   ├── notifier.py              # Telegram notifications
 │   └── logger.py                # Structured logging
 │
 └── tests/                       # Unit tests
-    ├── test_scrapers.py
-    ├── test_features.py
-    ├── test_models.py
-    ├── test_execution.py
-    └── test_backtest.py
+    ├── conftest.py
+    ├── test_position_tracker.py
+    ├── test_risk_manager.py
+    ├── test_signal_filters.py
+    ├── test_signal_generator.py
+    ├── test_backtest_analytics.py
+    └── test_integration.py
 ```
 
 ---
@@ -406,13 +416,13 @@ bot-cryptov2/
 |-----------|-----------|--------|
 | Exchange API | `ccxt` | Unified API for 100+ exchanges, spot + futures |
 | Data Storage | `Parquet` + `SQLite` | Columnar for time-series, flexible for text |
-| Technical Analysis | `pandas_ta` | Comprehensive TA library |
+| Technical Analysis | `ta` + pandas | Advanced indicators (ADX, Aroon, Ichimoku, dll); core dihitung manual |
 | Deep Learning | `PyTorch` | Flexible, great for custom architectures |
 | NLP/Sentiment | `transformers` (HuggingFace) | Pre-trained sentiment models |
 | News API | `CryptoPanic` / scraping | Crypto-specific news aggregation |
 | Backtesting | Custom event-driven | Full control over simulation |
 | Dashboard | `Streamlit` | Quick interactive web UI |
-| Notifications | `python-telegram-bot` | Real-time alerts |
+| Notifications | Telegram Bot API via `requests` | Real-time alerts |
 | Orchestration | `APScheduler` | Cron-like scheduling for scrapers + signals |
 
 ---
@@ -430,7 +440,7 @@ sequenceDiagram
     participant RK as Risk Mgr
     participant MON as Monitor
 
-    loop Every 5 minutes
+    loop Every 1 minute
         S->>DB: Fetch & store OHLCV
         S->>DB: Fetch & store orderbook
     end
@@ -458,4 +468,6 @@ sequenceDiagram
 
 ## Implementation Phases
 
-See todo list for ordered implementation steps.
+Rencana eksekusi saat ini ada di [`roadmap.md`](roadmap.md) — dokumen ini hanya
+mendeskripsikan arsitektur, bukan urutan pekerjaan. Parameter konkret (window,
+threshold, risk) selalu diambil dari `config.yaml`.
