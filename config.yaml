@@ -66,6 +66,7 @@ model:
   training:
     batch_size: 256          # was 32 — larger batch = fewer iterations = faster epoch
     epochs: 50               # was 100 — early stopping will kick in anyway
+    window_stride: 2         # every other window (halves RAM: 100k+ windows)
     learning_rate: 0.001
     weight_decay: 0.0001
     scheduler: cosine

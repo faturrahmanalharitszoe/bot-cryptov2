@@ -255,6 +255,10 @@ def run_train(config: Config, logger) -> None:
     timeframes = config.trading.get("timeframes", ["1h"])
     input_window = config.model.get("input_window", 30)
     base_timeframe = config.trading.get("base_timeframe", "5m")
+    train_cfg = config.model.get("training", {}) or {}
+    # Window stride: 1 = every bar, 2 = every other bar. Keeps the window
+    # tensor small enough for CPU/GPU RAM on 100k+ window datasets.
+    window_stride = max(1, int(train_cfg.get("window_stride", 1)))
 
     store = ParquetStore(config.storage.get("data_dir", "data"))
     pipeline = FeaturePipeline(parquet_store=store, base_timeframe=base_timeframe)
@@ -303,14 +307,21 @@ def run_train(config: Config, logger) -> None:
         mag_vals = magnitude.values[-n_windows:].astype(np.float32)
         conf_vals = confidence.values[-n_windows:].astype(np.float32)
 
+        # Optional stride to reduce memory (windows share the same source bars)
+        if window_stride > 1:
+            windows = windows[::window_stride]
+            dir_vals = dir_vals[::window_stride]
+            mag_vals = mag_vals[::window_stride]
+            conf_vals = conf_vals[::window_stride]
+
         all_features_list.append(windows)
         all_direction_list.append(dir_vals)
         all_magnitude_list.append(mag_vals)
         all_confidence_list.append(conf_vals)
 
         logger.info(
-            "  %s: %d windows, %d features per timestep",
-            symbol, n_windows, numeric_features.shape[1],
+            "  %s: %d windows (stride %d), %d features per timestep",
+            symbol, windows.shape[0], window_stride, numeric_features.shape[1],
         )
 
     if not all_features_list:

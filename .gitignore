@@ -49,6 +49,15 @@ logs/
 .DS_Store
 Thumbs.db
 
+# Credentials (never commit)
+kaggle.json
+.env
+.credentials/
+
+# Kaggle bundle artifacts (generated, tens of MB)
+kaggle/dataset/bundle.zip
+kaggle_out/
+
 # Pytest
 .pytest_cache/
 

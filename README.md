@@ -114,6 +114,11 @@ bot-cryptov2/
 ├── tools/                     # Maintenance tooling
 │   ├── data_qa.py             # Data quality gate (coverage/gaps/duplikat)
 │   └── migrate_data_tree.py   # One-off merge data/raw legacy (dry-run default)
+├── kaggle/                    # GPU training di Kaggle (tanpa Colab manual)
+│   ├── build_bundle.py        # Build bundle (kode+data) + upload dataset + push kernel
+│   ├── kernel/                # Script kernel + metadata (GPU T4)
+│   └── dataset/               # dataset-metadata.json (bundle.zip di-ignore)
+├── requirements-kaggle.txt    # Deps tambahan untuk image Kaggle (tanpa torch)
 │
 ├── storage/                   # Data access layer
 │   ├── config.py              # Config singleton (loads config.yaml + .env)
@@ -336,6 +341,7 @@ model:
   training:
     batch_size: 256
     epochs: 50
+    window_stride: 2            # every other window (halves RAM on 100k+ windows)
     learning_rate: 0.001
     weight_decay: 0.0001
     scheduler: cosine           # cosine | step | plateau
@@ -510,6 +516,24 @@ python main.py --mode train
 - Ensure you have at least 90 days of scraped data
 - Training on GPU is ~10x faster than CPU
 - Adjust `model.training.epochs` and `early_stopping_patience` in config
+
+### Training on Kaggle GPU (tanpa buka Colab manual)
+
+Repo ini membundel kode + parquet (~12 MB) menjadi dataset privat Kaggle,
+lalu kernel GPU menjalankan `python main.py --mode train`:
+
+```bash
+# 1) build bundle, upload dataset (create/version), push kernel
+python kaggle/build_bundle.py --run
+
+# 2) pantau & ambil output
+kaggle kernels status faturahmanalul/bot-cryptov2-train
+kaggle kernels output faturahmanalul/bot-cryptov2-train -p kaggle_out
+```
+
+Auth: set `KAGGLE_API_TOKEN` (token `KGAT_...` dari Kaggle → Settings → API)
+atau simpan di `kaggle.json` (gitignored). Output kernel berisi checkpoint
+`models/saved/*.pt`, manifest snapshot, dan log training.
 
 ### Scrape Mode
 

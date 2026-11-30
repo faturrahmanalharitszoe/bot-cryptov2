@@ -123,6 +123,10 @@ Hal-hal yang membuat proyek ini **gagal meski technically jalan**:
 **Tujuan: bot mengirim sinyal Telegram yang kualitasnya TERUKUR — tanpa
 satu pun order dikirim.**
 
+- [x] **Infra training GPU (prasyarat):** Kaggle bundle+kernel otomatis
+      (`python kaggle/build_bundle.py --run`, GPU T4). Menghindari Colab
+      manual; checkpoint diunduh via `kaggle kernels output`.
+
 - [ ] Finalisasi desain label (horizon & threshold disesuaikan strategi —
       mis. 30–60 menit @5m) → lock di config, jangan diubah-ubah tiap run.
 - [ ] Retrain di **Colab GPU** (`colab_train.ipynb` sudah ada) dengan data

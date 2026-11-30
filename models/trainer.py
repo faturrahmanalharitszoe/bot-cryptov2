@@ -542,8 +542,14 @@ class Trainer:
         Returns:
             (train_loader, val_loader, test_loader)
         """
-        # Convert to tensors
-        X = torch.FloatTensor(features)
+        # Convert to tensors. For contiguous float32 windows torch.from_numpy
+        # shares memory (no 7 GB copy) — important on 100k+ sample datasets.
+        if (isinstance(features, np.ndarray)
+                and features.dtype == np.float32
+                and features.flags.c_contiguous):
+            X = torch.from_numpy(features)
+        else:
+            X = torch.FloatTensor(features)
         y_dir = torch.LongTensor(direction_labels)
         y_mag = torch.FloatTensor(magnitude_labels).unsqueeze(-1) if magnitude_labels.ndim == 1 else torch.FloatTensor(magnitude_labels)
         y_conf = torch.FloatTensor(confidence_labels).unsqueeze(-1) if confidence_labels.ndim == 1 else torch.FloatTensor(confidence_labels)

@@ -1,0 +1,7 @@
+# Kaggle GPU runtime dependencies.
+# torch / pandas / numpy / pyarrow are preinstalled on Kaggle images — do NOT
+# reinstall them (the image ships the CUDA build).
+ta>=0.11.0
+rich>=13.0.0
+pyyaml>=6.0
+python-dotenv>=1.0.0

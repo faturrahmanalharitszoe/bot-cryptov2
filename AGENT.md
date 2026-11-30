@@ -78,6 +78,11 @@ python main.py --mode live         # UANG NYATA — jangan dijalankan (lihat §7
 # Maintenance
 python tools/migrate_data_tree.py  # one-off merge data/raw legacy (dry-run default)
 
+# Training GPU di Kaggle (tanpa buka Colab manual)
+python kaggle/build_bundle.py --run          # bundle + upload dataset + push kernel
+kaggle kernels status faturahmanalul/bot-cryptov2-train
+kaggle kernels output faturahmanalul/bot-cryptov2-train -p kaggle_out
+
 # Test
 pytest tests/ -v
 pytest tests/test_risk_manager.py -v
@@ -189,6 +194,14 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
     tidak ada di allowlist DoH → NetworkError → scraper jatuh ke yfinance
     untuk seluruh sesi. DoH patch bersifat singleton proses (dipasang dari
     OHLCV scraper, orderbook scraper, atau exchange client).
+12. **Kaggle bundle/kernel.** Kaggle **auto-extract** zip dataset, dan
+    `/kaggle/input` read-only → kernel menyalin repo ke `/kaggle/working`
+    sebelum training. Image Kaggle sudah punya torch/pandas/pyarrow (jangan
+    pasang torch di `requirements-kaggle.txt`). Token Kaggle baru berformat
+    `KGAT_...` → set env `KAGGLE_API_TOKEN` (bukan `kaggle.json` username/key
+    lama). `kaggle/dataset/bundle.zip` di-generate dan di-ignore git.
+    Memori: `model.training.window_stride: 2` memangkas jumlah window jadi
+    separuh — wajib untuk dataset 100k+ window.
 
 ## 7. Safety (WAJIB)
 
