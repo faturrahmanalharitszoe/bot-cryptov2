@@ -2,7 +2,7 @@
 
 > Dokumen ini untuk AI coding agent (atau manusia baru) yang akan bekerja di
 > `bot-cryptov2`. Baca sampai selesai sebelum mengubah apa pun. Kondisi repo
-> berubah → update file ini juga. Terakhir diperbarui: 2026-11-30.
+> berubah → update file ini juga. Terakhir diperbarui: 2026-11-30 (Fase 0 selesai).
 
 ---
 
@@ -42,6 +42,11 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   exchange yang sebenarnya.**
 - **Proyek dorman sejak Juni 2026.** Git remote:
   `github.com/faturrahmanalharitszoe/bot-cryptov2`.
+- **Fase 0 roadmap selesai (2026-11-30):** label/window/timeframe kini satu
+  sumber di `config.yaml` (`model.labels`, `trading.base_timeframe`), quick-train
+  di backtest dihapus, path log diperbaiki, requirements dev/VPS dipisah,
+  README + arsitektur disinkronkan, `data/state.json` di-ignore.
+  Test suite: **148 passed**.
 
 ## 3. Perintah
 
@@ -49,7 +54,8 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
 cd bot-cryptov2
 python -m venv venv
 venv\Scripts\activate              # Windows (Linux: source venv/bin/activate)
-pip install -r requirements.txt
+pip install -r requirements.txt    # dev
+# VPS Python 3.9: pip install -r requirements-vps.txt
 
 # Alur kerja utama
 python main.py --mode scrape       # ambil/refresh data historis
@@ -102,8 +108,8 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 
 ## 5. Konvensi
 
-- **Python: target 3.9** (VPS `/usr/local/bin/python3.9`, `pyarrow==14.0.2`
-  dipin khusus untuk itu). Venv lokal saat ini Python 3.14 — waspadai
+- **Python: target 3.9** (VPS `/usr/local/bin/python3.9`; pins ada di
+  `requirements-vps.txt`). Venv lokal saat ini Python 3.12.9 — waspadai
   dependency yang beda perilaku antar versi.
 - **Config**: parameter apa pun masuk `config.yaml`; secret masuk `.env`.
   Akses via `get_config()`, jangan pernah hardcode angka trading di kode.
@@ -118,19 +124,16 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 
 ## 6. Gotchas (jebakan yang sudah ketahuan)
 
-1. **Train/serve skew — masalah paling penting sebelum retrain berikutnya.**
-   Definisi label & window tidak konsisten di tiga tempat:
-   - `features/pipeline.py::compute_for_training` → horizon **12 bar** (60 m
-     @5m), threshold ±**0.8%**
-   - `main.py::run_backtest` (quick-train) → horizon **6 bar** (30 m),
-     threshold ±**0.3%**
-   - `config.yaml` `input_window: 20`, tapi checkpoint terakhir dilatih
-     dengan window **30** (lihat `train_output.txt`)
-   - `orchestrator.py:174` pakai `primary_tf = timeframes[-1]` (**15m**),
-     sementara backtest pakai **5m**
-
-   Satu-kan ke satu blok config sebelum training berikutnya (ini item
-   Fase 0 di roadmap).
+1. **Train/serve skew — SUDAH DIPERBAIKI di Fase 0.** Definisi label & window
+   sekarang satu sumber di `config.yaml`:
+   - `model.labels.horizon_bars: 12` (60 menit @5m) & `neutral_threshold: 0.008`
+     → dibaca `features/pipeline.py::compute_for_training`
+   - `model.input_window: 30` → harus sama dengan checkpoint yang dipakai
+   - `trading.base_timeframe: 5m` → dipakai backtest & orchestrator (bukan
+     `timeframes[-1]` lagi)
+   - quick-train diam-diam di `run_backtest` sudah dihapus; backtest gagal
+     dengan pesan jelas kalau checkpoint tidak ada.
+   Jangan reintroduksi label/window hardcode — ubah lewat config.
 2. **Orchestrator tidak pernah save features.** `_job_generate_signals`
    memanggil `load_features()` (hampir selalu kosong) lalu compute ulang
    seluruh pipeline tiap siklus — berat di CPU. Compute hasilnya juga tidak
@@ -142,17 +145,16 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 4. **Binance bisa geo-block** dari beberapa jaringan —
    `scrapers/ohlcv_scraper.py` otomatis fallback ke **yfinance**
    (limit history 5m = 60 hari; itu sebabnya `history_days: 55`).
-5. **Path log dobel**: `logs/logs/bot.log` (nesting dari konfigurasi
-   logging). Seharusnya `logs/bot.log`.
-6. **Dokumentasi OUTDATED** — `README.md` dan `plans/architecture.md`
-   masih menyebut mode swing 1h/4h window 90, library `pandas_ta`
-   (aktual: indikator manual pandas/numpy; requirements memasang `ta`
-   tapi kode tidak mengimpornya), dan struktur file yang tidak persis
-   match. **Percaya kode + file ini, bukan README.**
-7. **`data/state.json` ter-track di git** dan berubah tiap run —
-   sebaiknya di-ignore.
-8. **`ecosystem.config.js` belum ter-track** dan hardcode
-   `/usr/local/bin/python3.9` — tidak jalan di Windows tanpa diedit.
+5. **Path log dobel — SUDAH DIPERBAIKI.** `monitoring/logger.py` sekarang
+   menulis ke `PROJECT_ROOT / log_file` (config `logging.file: logs/bot.log`
+   → `logs/bot.log`, bukan `logs/logs/bot.log`).
+6. **Dokumentasi sempat OUTDATED — sudah disinkronkan (2026-11-30).**
+   README & `plans/architecture.md` kini mengikuti mode scalping 5m/15m,
+   indikator manual + `ta`, window 30, dan demo.binance.com. Tetap periksa
+   ulang kalau parameter config berubah.
+7. **`data/state.json` — SUDAH di-ignore** (state runtime, bukan kode).
+8. **`ecosystem.config.js` — SUDAH ter-track.** Catatan: path
+   `/usr/local/bin/python3.9` masih hardcode dan hanya jalan di VPS Linux.
 9. **Data duplikat** `data/ohlcv/` vs `data/raw/ohlcv/` — parquet_store
    menulis ke keduanya; pilih satu saat refactor storage.
 

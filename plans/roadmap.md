@@ -54,29 +54,28 @@ Hal-hal yang membuat proyek ini **gagal meski technically jalan**:
 
 ---
 
-## Fase 0 — Stabilisasi & Housekeeping · ~1–2 hari
+## Fase 0 — Stabilisasi & Housekeeping · ~1–2 hari · ✅ SELESAI (2026-11-30)
 
 **Tujuan: repo jujur dan konsisten sebelum kerja serius dimulai.**
 
-- [ ] Commit yang belum ter-commit: `ecosystem.config.js`, `requirements.txt`;
-      pindahkan `data/state.json` ke `.gitignore` (state runtime, bukan kode).
-- [ ] Hapus jalur quick-train di `main.py::run_backtest` — backtest harus
-      memakai checkpoint eksplisit, tidak boleh diam-diam melatih model.
-- [ ] Satu-kan definisi label & window ke **satu blok config** (mis.
-      `model.labels: {horizon_bars, neutral_threshold, input_window}`)
-      yang dibaca oleh training, backtest, dan orchestrator.
-- [ ] Fix `orchestrator.py` `primary_tf` → pakai base timeframe yang sama
-      dengan training (5m), bukan `timeframes[-1]`.
-- [ ] Fix path log dobel `logs/logs/` → `logs/`.
-- [ ] Sync `README.md` dan `plans/architecture.md` ke realitas
-      (mode scalping 5m/15m, indikator manual, demo.binance.com untuk
-      futures mock).
-- [ ] Rapikan `requirements.txt`: pisahkan kebutuhan VPS (py3.9) vs dev,
-      hapus dependency yang tidak dipakai kode (mis. `ta`).
+- [x] Commit yang belum ter-commit: `ecosystem.config.js`, `requirements.txt`;
+      `data/state.json` dipindah ke `.gitignore` (state runtime, bukan kode).
+- [x] Hapus jalur quick-train di `main.py::run_backtest` — backtest memakai
+      checkpoint eksplisit dan gagal jelas kalau tidak ada.
+- [x] Satu-kan definisi label & window ke **satu blok config**
+      (`model.labels: {horizon_bars, neutral_threshold}`, `model.input_window`,
+      `trading.base_timeframe`) yang dibaca training, backtest, dan orchestrator.
+- [x] Fix `orchestrator.py` `primary_tf` → `trading.base_timeframe` (5m).
+- [x] Fix path log dobel `logs/logs/` → `logs/`.
+- [x] Sync `README.md` dan `plans/architecture.md` ke realitas.
+- [x] Pisahkan requirements dev (`requirements.txt`) vs VPS py3.9
+      (`requirements-vps.txt`); buang dependency yang tidak di-import.
 
-**Gate Fase 0:** `pytest tests/ -v` hijau semua; backtest jalan tanpa
-quick-train; tidak ada lagi dua definisi label di dua tempat; dokumen
-match kode.
+**Gate Fase 0 — terpenuhi:**
+- `pytest tests/ -v` → **148 passed**
+- backtest tanpa checkpoint → error jelas, exit 1, tanpa training diam-diam
+- backtest dengan checkpoint → load model dan selesai (uji 2 hari, 1 pair)
+- tidak ada lagi dua definisi label; README/arsitektur match kode
 
 ## Fase 1 — Fondasi Data · ~1–2 minggu
 
