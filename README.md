@@ -2,10 +2,13 @@
 
 A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** deep learning model. It scrapes multi-source data (5m/15m OHLCV, order book depth, news sentiment), generates trade signals, executes them on Binance **spot and futures**, and replays the whole pipeline in an event-driven backtester.
 
-> **Status: prototype — belum layak live.** Model baseline v2 (2026-12-01)
-> test macro-F1 0.553, tapi label masih 90% neutral sehingga edge belum
-> terbukti (lihat [`AGENT.md`](AGENT.md) §2). Panduan kerja untuk agent: [`AGENT.md`](AGENT.md).
-> Rencana ke depan: [`plans/roadmap.md`](plans/roadmap.md).
+> **Status: prototype — belum layak live.** Model aktif (2026-12-01) dilatih
+> dengan **triple-barrier labels** (TP 0.3% / SL 0.3% / 12 bar) + fitur
+> konteks 1h/4h: test macro-F1 0.591; walk-forward presisi sinyal **0.666**
+> (top-20% confidence ≈ 0.89). Masih di bawah gate trading, jadi **belum
+> untuk uang nyata**. Panduan kerja: [`AGENT.md`](AGENT.md). Rencana:
+> [`plans/roadmap.md`](plans/roadmap.md). Hasil evaluasi:
+> [`plans/eval/`](plans/eval/).
 
 ---
 
@@ -25,12 +28,14 @@ A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** d
   - [Scrape Mode](#scrape-mode)
   - [Data QA](#data-qa)
   - [Testnet Mode](#testnet-mode)
+  - [Signal Mode](#signal-mode-telegram-only--no-orders)
   - [Live Mode](#live-mode)
 - [Module Documentation](#module-documentation)
   - [Storage Layer](#storage-layer)
   - [Scrapers](#scrapers)
   - [Feature Engineering](#feature-engineering)
   - [Deep Learning Models](#deep-learning-models)
+  - [Labels & Confidence](#labels--confidence)
   - [Signal Generation](#signal-generation)
   - [Execution & Risk Management](#execution--risk-management)
   - [Backtesting](#backtesting)
@@ -50,7 +55,9 @@ A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** d
 | **Multi-Source Scraping** | OHLCV klines 5m/15m (base 5m) + 1h/4h konteks, order book depth, news sentiment, on-chain whale data |
 | **Deep Learning Ensemble** | CNN-LSTM (local patterns + temporal deps) + Transformer (complex relationships) → multi-task head |
 | **Spot & Futures Switching** | Spot long for moderate confidence; Futures long for high confidence (>0.85); Futures short always; leverage up to 5x |
-| **Risk Management** | Position sizing (15% max), trailing stop-loss (0.3%), scaled take-profit (0.5% / 0.8% / 1.2%), drawdown halts (5% daily / 10% weekly) |
+| **Risk Management** | Position sizing (15% max), trailing stop-loss (0.3%), scaled take-profit (0.3% / 0.5% / 0.8%), drawdown halts (5% daily / 10% weekly) |
+| **Triple-Barrier Labels** | Label training = barrier TP/SL/horizon (bukan sekadar return), selaras dengan cara trade dikelola |
+| **Signal-Only Mode** | `--mode signal`: kirim sinyal Telegram + log SQLite, **tanpa order**, filter max-prob |
 | **Backtesting** | Event-driven simulation with slippage, commissions, walk-forward validation, Monte Carlo simulation |
 | **Monitoring** | Real-time Streamlit dashboard + Telegram notifications for trades and alerts |
 | **Extensible** | Modular architecture — swap models, add scrapers, customize filters independently |
@@ -105,8 +112,8 @@ For detailed architecture diagrams and module descriptions, see [`plans/architec
 
 ```
 bot-cryptov2/
-├── main.py                    # CLI entry point (backtest/testnet/live/train/scrape)
-├── orchestrator.py            # LiveOrchestrator — APScheduler event loop
+├── main.py                    # CLI entry point (backtest/testnet/live/signal/train/scrape)
+├── orchestrator.py            # LiveOrchestrator — APScheduler event loop (signal mode included)
 ├── config.yaml                # All trading, model, risk, and scraping parameters
 ├── .env.example               # Template for API keys and secrets
 ├── requirements.txt           # Python dependencies (dev)
@@ -115,9 +122,16 @@ bot-cryptov2/
 ├── tools/                     # Maintenance tooling
 │   ├── data_qa.py             # Data quality gate (coverage/gaps/duplikat)
 │   └── migrate_data_tree.py   # One-off merge data/raw legacy (dry-run default)
+├── experiments/               # Riset label & evaluasi (bukan produksi)
+│   ├── label_experiment.py    # Sweep horizon/threshold
+│   ├── walk_forward_eval.py   # Walk-forward + presisi sinyal + kalibrasi
+│   └── barrier_balance.py     # Cek keseimbangan kelas triple-barrier
 ├── kaggle/                    # GPU training di Kaggle (tanpa Colab manual)
 │   ├── build_bundle.py        # Build bundle (kode+data) + upload dataset + push kernel
-│   ├── kernel/                # Script kernel + metadata (GPU T4)
+│   ├── kernel/                # Training kernel + metadata (GPU T4)
+│   ├── walkforward/           # Walk-forward kernel
+│   ├── experiment/            # Label sweep kernel
+│   ├── diag/                  # Diagnostik GPU
 │   └── dataset/               # dataset-metadata.json (bundle.zip di-ignore)
 ├── requirements-kaggle.txt    # Deps tambahan untuk image Kaggle (tanpa torch)
 │
@@ -136,6 +150,7 @@ bot-cryptov2/
 │
 ├── features/                  # Feature engineering
 │   ├── technical.py           # Technical indicators (RSI, MACD, ATR, BB, etc.)
+│   ├── labels.py              # Label modes: future-return & triple-barrier
 │   ├── sentiment_features.py  # Sentiment score aggregation
 │   ├── orderbook_features.py  # Order book imbalance, spread features
 │   ├── multi_timeframe.py     # Multi-TF merge with forward-fill alignment
@@ -146,11 +161,13 @@ bot-cryptov2/
 │   ├── transformer_branch.py  # Transformer encoder branch
 │   ├── ensemble.py            # EnsembleModel — combines all branches + multi-task head
 │   ├── trainer.py             # Training loop with early stopping, LR scheduling
-│   └── predictor.py           # Predictor — high-level inference wrapper
+│   ├── predictor.py           # Predictor — high-level inference wrapper
+│   └── calibration.py         # Temperature scaling, ECE, top-confidence precision
 │
 ├── signals/                   # Signal generation & filtering
 │   ├── filters.py             # SignalFilter — cooldown, trend, volatility, volume checks
-│   └── generator.py           # SignalGenerator — prediction → TradeSignal pipeline
+│   ├── generator.py           # SignalGenerator — prediction → TradeSignal pipeline
+│   └── formatting.py          # Telegram message formatter (HTML)
 │
 ├── execution/                 # Trade execution & risk management
 │   ├── exchange.py            # ExchangeClient — ccxt wrapper for Binance
@@ -168,14 +185,22 @@ bot-cryptov2/
 │   ├── dashboard.py           # Streamlit dashboard (positions, trades, equity, predictions)
 │   └── notifier.py            # TelegramNotifier — trade alerts, daily summaries
 │
-├── tests/                     # Test suite
+├── tests/                     # Test suite (205 tests)
 │   ├── conftest.py            # Shared fixtures (sample DataFrames, predictions)
 │   ├── test_position_tracker.py
 │   ├── test_risk_manager.py
 │   ├── test_signal_filters.py
 │   ├── test_signal_generator.py
+│   ├── test_signal_formatting.py
 │   ├── test_backtest_analytics.py
-│   └── test_integration.py    # Full pipeline integration tests
+│   ├── test_integration.py    # Full pipeline integration tests
+│   ├── test_data_qa.py        # QA gate + resample
+│   ├── test_snapshot.py       # Snapshot manifest
+│   ├── test_doh.py            # DoH resolver
+│   ├── test_config_features.py
+│   ├── test_pipeline_labels.py
+│   ├── test_labels_calibration.py
+│   └── test_walk_forward_eval.py
 │
 ├── data/                      # Data directories (git-ignored contents)
 │   ├── ohlcv/                 # OHLCV Parquet per pair per timeframe
@@ -188,9 +213,10 @@ bot-cryptov2/
 │
 ├── models/saved/              # Saved model checkpoints (.pt files, git-ignored)
 ├── logs/                      # Rotating log files (git-ignored)
-└── plans/                     # Architecture & roadmap documentation
+└── plans/                     # Architecture, roadmap & evaluation artifacts
     ├── architecture.md
-    └── roadmap.md
+    ├── roadmap.md
+    └── eval/                  # hasil label sweep, walk-forward, barrier sweep
 ```
 
 ---
@@ -319,8 +345,13 @@ trading:
 model:
   input_window: 30             # Harus sama dengan checkpoint yang dipakai
   labels:                      # Sumber tunggal label training/backtest
-    horizon_bars: 12           # prediksi 12 bar ke depan (60 menit @5m)
-    neutral_threshold: 0.008   # |future_return| ≤ 0.8% → Neutral
+    mode: triple               # return | triple
+    horizon_bars: 6            # mode return: 6 bar (30 menit @5m)
+    neutral_threshold: 0.002   # mode return: |future_return| ≤ 0.2% → Neutral
+    triple:                    # mode triple: barrier pertama yang tersentuh
+      take_profit: 0.003       # +0.3% (dipilih dari barrier sweep)
+      stop_loss: 0.003         # -0.3% (simetris → kelas long/short seimbang)
+      horizon_bars: 12         # vertical barrier 60 menit @5m
   retrain_interval_hours: 24   # Retrain model every N hours
   # CNN-LSTM branch — versi ringan untuk training CPU
   cnn:
@@ -364,6 +395,7 @@ signal:
   magnitude_threshold: 0.0003   # 0.03% minimum expected price move
   cooldown_minutes: 5           # 1 bar (5m) — high-frequency scalp signals
   position_size_pct: 0.15       # harus sama dengan risk.max_position_pct
+  notify_min_prob: 0.60         # --mode signal: kirim Telegram hanya jika max-prob ≥ ini
 ```
 
 #### `risk` — Risk Management
@@ -373,7 +405,7 @@ risk:
   max_position_pct: 0.15        # Max 15% of portfolio per scalp trade
   max_concurrent_positions: 8   # Maximum simultaneous open positions
   stop_loss_pct: 0.003          # 0.3% trailing stop-loss (tight scalp risk)
-  take_profit_levels: [0.005, 0.008, 0.012]   # TP levels (0.5%, 0.8%, 1.2%)
+  take_profit_levels: [0.003, 0.005, 0.008]  # TP1 0.3% selaras label triple-barrier
   take_profit_weights: [0.5, 0.3, 0.2]       # % of position to close at each TP
   max_daily_drawdown_pct: 0.05  # 5% daily drawdown halts trading
   max_weekly_drawdown_pct: 0.10 # 10% weekly drawdown halts trading
@@ -711,6 +743,22 @@ Input Features (30 timesteps × N features)
 - [`models/ensemble.py`](models/ensemble.py) — Combines branches with multi-task head
 - [`models/trainer.py`](models/trainer.py) — Training loop with early stopping
 - [`models/predictor.py`](models/predictor.py) — [`Prediction`](models/predictor.py:29) dataclass and [`Predictor`](models/predictor.py:78) inference wrapper
+- [`features/labels.py`](features/labels.py) — label modes (`return`, `triple` barrier)
+- [`models/calibration.py`](models/calibration.py) — temperature scaling, ECE, top-confidence precision
+
+### Labels & Confidence
+
+- **Label modes** (`model.labels.mode`): `return` (sign of forward return) or
+  `triple` (first barrier hit: TP/SL/vertical horizon). The active model uses
+  `triple` with **TP 0.3% / SL 0.3% / 12 bars**, which keeps long/short classes
+  balanced and matches how the risk manager actually exits.
+- **Confidence**: the trained confidence head is constant (~0.5), so it is
+  **not** usable as a filter. Filtering uses `max(direction_probs)` instead;
+  on walk-forward, the top-20% most confident predictions reached ~0.89 signal
+  precision (vs ~0.67 average).
+- **Calibration**: temperature scaling is available
+  ([`models/calibration.py`](models/calibration.py)) but adds no ranking value
+  here (ECE is already ~0.04); it is kept for monitoring and future work.
 
 ### Signal Generation
 
@@ -724,7 +772,11 @@ Input Features (30 timesteps × N features)
 | Neutral or Low confidence | HOLD (no trade) |
 
 Threshold confidence/magnitude berasal dari `config.yaml` (`signal.confidence_threshold`,
-`signal.magnitude_threshold`) — untuk mode scalping nilainya lebih rendah dari mode swing.
+`signal.magnitude_threshold`). Untuk mode sinyal Telegram, alert hanya dikirim
+jika `max(direction_probs) ≥ signal.notify_min_prob` (default 0.60).
+
+**[`signals/formatting.py`](signals/formatting.py)** — format pesan Telegram
+(HTML): pair, aksi, market, confidence, entry, SL, TP, probabilitas per kelas.
 
 **[`signals/filters.py`](signals/filters.py)** — [`SignalFilter`](signals/filters.py:56) applies pre-trade filters:
 
@@ -740,19 +792,19 @@ Threshold confidence/magnitude berasal dari `config.yaml` (`signal.confidence_th
 
 **[`execution/risk_manager.py`](execution/risk_manager.py)** — [`RiskManager`](execution/risk_manager.py:54) is the central authority:
 
-- **Position sizing**: Max 5% of portfolio per trade
-- **Concurrent positions**: Max 3 simultaneous
-- **Stop-loss**: 2% trailing stop-loss
-- **Take-profit**: Scaled TP at 3%, 5%, 8% (closes 40%, 35%, 25%)
+- **Position sizing**: Max 15% of portfolio per trade
+- **Concurrent positions**: Max 8 simultaneous
+- **Stop-loss**: 0.3% trailing stop-loss
+- **Take-profit**: Scaled TP at 0.3%, 0.5%, 0.8% (closes 50%, 30%, 20%)
 - **Drawdown limits**: 5% daily / 10% weekly halts all trading
-- **Commission tracking**: Spot (0.1%) and futures (0.02%)
+- **Commission tracking**: Spot (0.1%) and futures (0.04% taker)
 
 **[`execution/exchange.py`](execution/exchange.py)** — [`ExchangeClient`](execution/exchange.py:63) wraps ccxt for Binance spot and futures with order management.
 
 ### Backtesting
 
 **[`backtest/engine.py`](backtest/engine.py)** — [`BacktestEngine`](backtest/engine.py:99) simulates the full pipeline bar-by-bar with:
-- Slippage simulation (0.05% default)
+- Slippage simulation (0.03% default)
 - Commission simulation (spot/futures rates)
 - Signal → Risk → Execution pipeline replay
 - Equity curve tracking with [`EquityPoint`](backtest/engine.py:62)
@@ -764,7 +816,7 @@ Threshold confidence/magnitude berasal dari `config.yaml` (`signal.confidence_th
 - Monthly returns, per-symbol stats
 - Total commission and slippage costs
 
-**[`backtest/walk_forward.py`](backtest/walk_forward.py)** — Rolling train/test window validation (6-month train, 1-month test).
+**[`backtest/walk_forward.py`](backtest/walk_forward.py)** — Rolling train/test window validation (default 1-month train, 1-month test).
 
 **[`backtest/monte_carlo.py`](backtest/monte_carlo.py)** — Trade resampling for confidence intervals on equity, drawdown, and Sharpe.
 
@@ -773,9 +825,15 @@ Threshold confidence/magnitude berasal dari `config.yaml` (`signal.confidence_th
 **[`orchestrator.py`](orchestrator.py)** — [`LiveOrchestrator`](orchestrator.py) uses APScheduler to:
 1. Scrape data at configured intervals
 2. Compute features and generate signals
-3. Execute approved trades
+3. Execute approved trades (**disabled in `--mode signal`**)
 4. Update portfolio tracking
-5. Send notifications
+5. Send notifications (signal mode: Telegram-only, max-prob filtered)
+
+Modes:
+- `testnet` / `live`: full loop with exchange connection and order execution
+- `signal`: no exchange connection, no orders; logs signals to SQLite and sends
+  Telegram alerts above `signal.notify_min_prob`, price read from the latest
+  stored close
 
 ### Monitoring
 
@@ -828,8 +886,18 @@ pytest tests/test_integration.py -v
 | [`test_risk_manager.py`](tests/test_risk_manager.py) | RiskConfig, RiskManager | 20+ tests |
 | [`test_signal_filters.py`](tests/test_signal_filters.py) | FilterConfig, SignalFilter | 25+ tests |
 | [`test_signal_generator.py`](tests/test_signal_generator.py) | TradeSignal, SignalGenerator | 30+ tests |
+| [`test_signal_formatting.py`](tests/test_signal_formatting.py) | Telegram HTML formatting | 2 tests |
 | [`test_backtest_analytics.py`](tests/test_backtest_analytics.py) | PerformanceMetrics, Analytics | 15+ tests |
 | [`test_integration.py`](tests/test_integration.py) | Full pipeline (prediction → signal → risk → position → analytics) | 12+ tests |
+| [`test_data_qa.py`](tests/test_data_qa.py) | QA gate, known gaps, 1h→4h resample | 15 tests |
+| [`test_snapshot.py`](tests/test_snapshot.py) | Snapshot manifest + feature paths | 3 tests |
+| [`test_doh.py`](tests/test_doh.py) | DoH resolver, caching, getaddrinfo patch | 9 tests |
+| [`test_config_features.py`](tests/test_config_features.py) | base + context timeframe selection | 4 tests |
+| [`test_pipeline_labels.py`](tests/test_pipeline_labels.py) | label/horizon alignment, norm-only features | 4 tests |
+| [`test_labels_calibration.py`](tests/test_labels_calibration.py) | return/triple labels, temperature, ECE | 7 tests |
+| [`test_walk_forward_eval.py`](tests/test_walk_forward_eval.py) | metrics, momentum baseline, folds | 7 tests |
+
+**Total: 205 tests passing.**
 
 ### Shared Fixtures
 
@@ -854,9 +922,10 @@ pytest tests/test_integration.py -v
 5. Analyze results      →  Review analytics output
 6. Adjust config        →  Tune risk/signal/model parameters
 7. Re-backtest          →  Validate improvements
-8. Test on testnet      →  python main.py --mode testnet
-9. Monitor dashboard    →  streamlit run monitoring/dashboard.py
-10. Go live (carefully) →  python main.py --mode live
+8. Signal-only paper    →  python main.py --mode signal   (Telegram, no orders)
+9. Test on testnet      →  python main.py --mode testnet
+10. Monitor dashboard   →  streamlit run monitoring/dashboard.py
+11. Go live (carefully) →  python main.py --mode live
 ```
 
 ### Spot vs Futures Decision Logic
@@ -918,6 +987,16 @@ pytest tests/ -v
 - Verify `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` in `.env`
 - Set `monitoring.telegram.enabled: true` in `config.yaml`
 - Start a conversation with your bot on Telegram first
+
+**`--mode signal` tidak mengirim apa pun ke Telegram:**
+- Pastikan `monitoring.telegram.enabled: true` + token/chat_id terisi
+- Alert hanya dikirim jika `max(direction_probs) ≥ signal.notify_min_prob`
+  (default 0.60) — turunkan sementara ke 0.45 untuk uji
+- Sinyal tetap tercatat di SQLite (`save_signal`) walau Telegram mati
+
+**Training lambat / GPU tidak ada di mesin lokal:**
+- Pakai kernel Kaggle GPU: `python kaggle/build_bundle.py --run`
+  (akun Kaggle perlu verifikasi nomor telepon untuk akses GPU)
 
 ---
 
