@@ -58,6 +58,7 @@ kaggle.json
 kaggle/dataset/bundle.zip
 kaggle_out*/
 kaggle_exp_out*/
+kaggle_wf_out/
 kaggle_dbg_out/
 kaggle_pull/
 gpu_diag_out/
