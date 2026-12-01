@@ -483,48 +483,53 @@ class LiveOrchestrator:
         sentiment_interval = self.config.scraping.get("sentiment", {}).get("update_interval_sec", 900)
         signal_interval = self.config.signal.get("check_interval_sec", ohlcv_interval)
 
-        # Schedule jobs
+        # Schedule jobs. coalesce + misfire_grace_time keep a 1-core VPS from
+        # dropping cycles when a heavy feature computation runs long.
+        job_kwargs = dict(max_instances=1, coalesce=True, misfire_grace_time=120)
+
         self.scheduler.add_job(
             self._job_scrape_ohlcv,
             IntervalTrigger(seconds=ohlcv_interval),
             id="scrape_ohlcv",
             name="Scrape OHLCV",
-            max_instances=1,
+            **job_kwargs,
         )
         self.scheduler.add_job(
             self._job_scrape_orderbook,
             IntervalTrigger(seconds=orderbook_interval),
             id="scrape_orderbook",
             name="Scrape Orderbook",
-            max_instances=1,
+            **job_kwargs,
         )
         self.scheduler.add_job(
             self._job_scrape_sentiment,
             IntervalTrigger(seconds=sentiment_interval),
             id="scrape_sentiment",
             name="Scrape Sentiment",
-            max_instances=1,
+            **job_kwargs,
         )
         self.scheduler.add_job(
             self._job_generate_signals,
             IntervalTrigger(seconds=signal_interval),
             id="generate_signals",
             name="Signal Generation",
-            max_instances=1,
+            **job_kwargs,
         )
-        self.scheduler.add_job(
-            self._job_update_trailing_stops,
-            IntervalTrigger(seconds=30),
-            id="trailing_stops",
-            name="Trailing Stops",
-            max_instances=1,
-        )
+        if self.mode != "signal":
+            # Signal mode has no positions, so trailing stops are pointless.
+            self.scheduler.add_job(
+                self._job_update_trailing_stops,
+                IntervalTrigger(seconds=30),
+                id="trailing_stops",
+                name="Trailing Stops",
+                **job_kwargs,
+            )
         self.scheduler.add_job(
             self._job_save_state,
             IntervalTrigger(minutes=5),
             id="save_state",
             name="Save State",
-            max_instances=1,
+            **job_kwargs,
         )
 
         self.scheduler.start()
