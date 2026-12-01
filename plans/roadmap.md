@@ -162,7 +162,14 @@ satu pun order dikirim.**
       ranking tidak berubah) — filter max-prob mentah sudah efektif.
       Detail: `plans/eval/2026-12-01-walk-forward-triple-calibration.md`.
 - [x] **Adopsi label triple-barrier** (`model.labels.mode: triple`).
-- [ ] **Retrain final dengan triple labels** (kernel v8) → checkpoint baru.
+- [x] **Retrain final triple labels (2026-12-01, CPU fallback):** val
+      macro-F1 **0.673** (epoch 13), test F1 **0.636** / acc 0.649;
+      recall long 0.57 / short 0.63 / neutral 0.79. Catatan: barrier
+      asimetris → **short 51.5% vs long 25.9%** (bias kelas); confidence
+      head konstan 0.5 (pakai max-prob, bukan head). Detail:
+      `plans/eval/2026-12-01-final-retrain-triple.md`.
+- [ ] **Seimbangkan barrier** (mis. TP 0.3%/SL 0.3% atau TP 0.4%/SL 0.4%)
+      lalu walk-forward ulang untuk mengurangi bias short.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
