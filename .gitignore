@@ -57,6 +57,7 @@ kaggle.json
 # Kaggle bundle artifacts (generated, tens of MB)
 kaggle/dataset/bundle.zip
 kaggle_out*/
+kaggle_*_out/
 kaggle_exp_out*/
 kaggle_wf_out/
 kaggle_dbg_out/
