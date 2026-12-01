@@ -149,12 +149,15 @@ satu pun order dikirim.**
       (sebelumnya 0.350–0.399), presisi sinyal **0.496** (H=6/0.2%,
       coverage 0.61) dan 0.476 (H=24/0.5%). Masih tipis vs breakeven ~0.55
       (dengan slippage). Detail: `plans/eval/2026-12-01-walk-forward-context.md`.
-- [ ] **Retrain final** H=6/0.2% + konteks (kernel v7) → checkpoint baru,
-      lalu ukur presisi pada threshold confidence.
+- [x] **Retrain final H=6/0.2% + konteks (kernel v7, 2026-12-01):** val
+      macro-F1 0.664, **test F1 0.656** / acc 0.653; recall long 0.68 /
+      short 0.66 / neutral 0.63. **Confidence head belum terkalibrasi**
+      (avg conf benar 0.617 vs salah 0.621) → filter confidence belum bisa
+      dipakai. Detail: `plans/eval/2026-12-01-final-retrain-context.md`.
 - [ ] **Triple-barrier labels** (TP/SL/horizon) supaya label selaras dengan
       cara trade dikelola.
-- [ ] **Kalibrasi confidence + filter threshold**; ukur presisi pada
-      threshold, bukan rata-rata.
+- [ ] **Kalibrasi confidence** (temperature scaling di val set) lalu ukur
+      presisi sinyal pada top-X% confidence (bukan rata-rata).
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal

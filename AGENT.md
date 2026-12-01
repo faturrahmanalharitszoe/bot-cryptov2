@@ -26,15 +26,17 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
 - **Kode: lengkap dan modular.** Semua modul ada dan jalan: `storage/`, `scrapers/`,
   `features/`, `models/`, `signals/`, `execution/`, `backtest/`, `monitoring/`,
   `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
-- **Model: retrain dengan konteks 1h/4h (2026-12-01).** Fitur konteks aktif
-  (245 fitur `_norm`), label H=6 bar / 0.2%. Walk-forward 4 fold: F1 **0.565**,
-  presisi sinyal **0.496** (coverage 0.61); pembanding momentum F1 0.202 /
-  presisi 0.218, always-neutral 0.236–0.313. Masih **tipis vs breakeven
-  ~0.55** (TP 0.5% / SL 0.3% + fee + slippage) → belum tradable; next:
-  kalibrasi confidence + filter threshold, triple-barrier. Checkpoint baru
-  dilatih di GPU (kernel v7). Detail: `plans/eval/2026-12-01-walk-forward-context.md`.
-  Checkpoint lama dibackup: `ensemble_best_2026-06-18.pt`;
-  `train_output.txt` = run Juni (historis).
+- **Model: retrain final dengan konteks 1h/4h (2026-12-01, Kaggle T4).**
+  Fitur konteks aktif (245 fitur `_norm`), label H=6 bar / 0.2%, checkpoint
+  `models/saved/ensemble_best.pt`. Val macro-F1 **0.664** (epoch 8), test
+  F1 **0.656** / acc 0.653; recall long 0.68 / short 0.66 / neutral 0.63.
+  Gate tetap **walk-forward 4 fold**: F1 0.565, presisi sinyal 0.496
+  (coverage 0.61) — masih tipis vs breakeven ~0.55 dengan slippage.
+  **Confidence head belum terkalibrasi** (avg conf benar 0.617 vs salah
+  0.621) → jangan pakai confidence mentah sebagai filter. Detail:
+  `plans/eval/2026-12-01-walk-forward-context.md` dan
+  `plans/eval/2026-12-01-final-retrain-context.md`. Backup checkpoint lama:
+  `ensemble_best_2026-06-18.pt`, `ensemble_best_2026-12-01_noctx.pt`.
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
   SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari**; konteks
   1h/4h kini **aktif** di feature pipeline (`Config.feature_timeframes()`).
