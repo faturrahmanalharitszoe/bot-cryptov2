@@ -26,14 +26,14 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
 - **Kode: lengkap dan modular.** Semua modul ada dan jalan: `storage/`, `scrapers/`,
   `features/`, `models/`, `signals/`, `execution/`, `backtest/`, `monitoring/`,
   `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
-- **Model: checkpoint baseline v2 (2026-12-01, CPU).** Retrain pada dataset
-  Binance 120 hari: test accuracy **0.811**, **macro-F1 0.553** (checkpoint
-  Juni: 0.204), 50 epoch, ~63 s/epoch, **139 fitur `_norm`**. **Edge belum
-  terbukti**: label ±0.8%/60m menghasilkan **90% neutral** sehingga akurasi
-  0.811 di bawah baseline "selalu neutral" (~0.90). Label sweep di GPU
-  (`plans/eval/2026-12-01-label-sweep.md`) menunjukkan F1 ~0.47–0.52 untuk
-  label seimbang — model beat baseline trivial secara macro-F1, tapi
-  **walk-forward + presisi sinyal belum diukur**. Checkpoint lama dibackup:
+- **Model: baseline v2 (2026-12-01) — belum tradable.** Test single-split
+  accuracy 0.811 / macro-F1 0.553 (checkpoint Juni: 0.204), 139 fitur
+  `_norm`. **Walk-forward (4 fold) jauh lebih rendah:** F1 terbaik 0.399,
+  **presisi sinyal 0.308** (H=6/0.2%), sementara breakeven untuk TP 0.5% /
+  SL 0.3% + fee ≈ 47%. Baseline momentum F1 0.202 / presisi 0.218. Artinya
+  model beat baseline tapi **belum punya edge untuk trading**. Detail:
+  `plans/eval/2026-12-01-label-sweep.md` dan
+  `plans/eval/2026-12-01-walk-forward.md`. Checkpoint lama dibackup:
   `ensemble_best_2026-06-18.pt`; `train_output.txt` = run Juni (historis).
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
   SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari** sebagai

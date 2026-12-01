@@ -136,15 +136,19 @@ satu pun order dikirim.**
       ≈ 0.21–0.30). Kandidat: **H=24 bar / 0.5%** (val 0.516 / test 0.501,
       kelas seimbang) atau H=6 / 0.2% (actionable 55%). Detail:
       `plans/eval/2026-12-01-label-sweep.md`.
-- [ ] **Walk-forward + presisi actionable + baseline momentum** sebelum lock
-      label final (satu split saja belum cukup; butuh precision long/short,
-      bukan recall).
-- [ ] Retrain di GPU (Kaggle T4) dengan label final + aktivasi 1h/4h.
-- [ ] **Baseline comparison wajib** dan dilaporkan: always-neutral,
-      momentum naif (EMA cross), buy-and-hold. Model harus beat baseline
-      di **walk-forward out-of-sample**, bukan di test set hasil shuffle.
-- [ ] Kalibrasi confidence (reliability diagram + temperature scaling) —
-      confidence 0.7 harus benar-benar berarti "benar 70% dari waktu".
+- [x] **Walk-forward + presisi + momentum baseline (2026-12-01):** 4 fold
+      (train 45d / val 7d / test 15d, step 15d), 15 epoch. Hasil terbaik
+      H=6/0.2%: F1 **0.399**, presisi sinyal **0.308**, coverage 0.69;
+      H=24/0.5%: F1 0.350 / presisi 0.219; baseline momentum F1 0.202 /
+      presisi 0.218, neutral F1 0.236–0.313. **Gate Fase 2 BELUM lolos** —
+      presisi masih di bawah breakeven (~47% untuk TP 0.5% / SL 0.3% +
+      fee). Detail: `plans/eval/2026-12-01-walk-forward.md`.
+- [ ] **Aktifkan fitur konteks 1h/4h** (data sudah ada, belum masuk pipeline).
+- [ ] **Triple-barrier labels** (TP/SL/horizon) supaya label selaras dengan
+      cara trade dikelola.
+- [ ] **Kalibrasi confidence + filter threshold**; ukur presisi pada
+      threshold, bukan rata-rata.
+- [ ] Retrain final + walk-forward ulang setelah perbaikan fitur/label.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
