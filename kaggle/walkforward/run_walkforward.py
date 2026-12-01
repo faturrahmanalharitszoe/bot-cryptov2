@@ -47,11 +47,17 @@ def main() -> None:
     if "True" not in probe.stdout:
         raise SystemExit("no GPU on this runtime — aborting")
 
-    subprocess.check_call(
-        [sys.executable, "experiments/walk_forward_eval.py",
-         "--out", "data/experiments/walk_forward.json"],
-        cwd=repo, env=env,
-    )
+    specs = [
+        "triple:0.005:0.003:12",   # asymmetric (current)
+        "triple:0.003:0.003:12",   # symmetric 0.3%
+        "triple:0.004:0.004:12",   # symmetric 0.4%
+        "triple:0.005:0.005:12",   # symmetric 0.5%
+    ]
+    cmd = [sys.executable, "experiments/walk_forward_eval.py",
+           "--out", "data/experiments/walk_forward.json"]
+    for spec in specs:
+        cmd += ["--label-spec", spec]
+    subprocess.check_call(cmd, cwd=repo, env=env)
 
     out = WORK / "output"
     out.mkdir(exist_ok=True)
