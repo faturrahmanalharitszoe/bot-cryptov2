@@ -40,8 +40,8 @@ model:
     neutral_threshold: 0.002 # |future_return| ≤ 0.2% → Neutral (mode return)
     # Triple-barrier (mode triple): first barrier hit within horizon decides.
     triple:
-      take_profit: 0.005     # +0.5% (selaras TP pertama di risk config)
-      stop_loss: 0.003       # -0.3% (selaras stop_loss_pct)
+      take_profit: 0.003     # simetris dgn SL agar label long/short seimbang
+      stop_loss: 0.003       # -0.3%
       horizon_bars: 12       # 60 menit vertical barrier
 
   retrain_interval_hours: 24

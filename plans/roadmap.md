@@ -169,8 +169,12 @@ satu pun order dikirim.**
       long 25.9%** (bias kelas); confidence head konstan 0.5 (pakai
       max-prob, bukan head). Detail:
       `plans/eval/2026-12-01-final-retrain-triple.md`.
-- [ ] **Seimbangkan barrier** (mis. TP 0.3%/SL 0.3% atau TP 0.4%/SL 0.4%)
-      lalu walk-forward ulang untuk mengurangi bias short.
+- [x] **Seimbangkan barrier (2026-12-01):** symmetric **TP 0.3%/SL 0.3%/H12**
+      → long 35.8% / short 36.9% (rasio 0.97, sebelumnya 0.48). Walk-forward
+      indikatif 2 pair/3 fold: F1 **0.522** / presisi sinyal **0.551** vs
+      asimetris 0.488/0.485. Config diubah; retrain balanced dijalankan.
+      Konfirmasi 6-pair/4-fold menunggu GPU queue. Detail:
+      `plans/eval/2026-12-01-barrier-balance.md`.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal

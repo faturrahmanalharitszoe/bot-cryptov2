@@ -27,21 +27,18 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   `features/`, `models/`, `signals/`, `execution/`, `backtest/`, `monitoring/`,
   `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
 - **Model: triple-barrier + konteks 1h/4h (2026-12-01).** `model.labels.mode:
-  triple` (TP 0.5% / SL 0.3% / H=12), 245 fitur `_norm`. Walk-forward 4 fold:
-  F1 **0.595**, presisi sinyal **0.633** (di atas breakeven ~0.55); presisi
-  pada top-20% confidence **0.883** (top-10% 0.927) vs momentum 0.320.
-  Temperature scaling tidak menambah nilai (ECE mentah ±0.04; ranking
-  max-prob sudah efektif) → filter sinyal pakai max-prob mentah.
-  Retrain final triple (2026-12-01, kernel GPU v8): val macro-F1 **0.679**
-  (epoch 13), test F1 **0.638** / acc 0.654; recall long 0.54 / short 0.66 /
-  neutral 0.78. (Fallback CPU juga selesai: val 0.673 / test 0.636 — dipakai
-  sebagai pembanding, checkpoint GPU yang aktif.) Barrier asimetris
-  (TP 0.5% vs SL 0.3%) → kelas **short 51.5% vs long 25.9%** di test split;
-  confidence head konstan 0.5, jadi filter pakai max-prob. Detail:
-  `plans/eval/2026-12-01-walk-forward-triple-calibration.md` dan
+  triple`, kini **TP 0.3% / SL 0.3% / H=12** (symmetric → kelas long/short
+  seimbang 35.8%/36.9%, sebelumnya 19.9%/41.1%), 245 fitur `_norm`.
+  Walk-forward asimetris lama: F1 0.595 / presisi sinyal 0.633 / top-20%
+  confidence 0.883. Walk-forward **indikatif** symmetric 0.3/0.3: F1 0.522 /
+  presisi sinyal 0.551, lebih baik dari 0.5/0.3 (0.488/0.485). Retrain
+  balanced dijalankan (CPU); konfirmasi 6-pair/4-fold menunggu kernel
+  Kaggle. Confidence head konstan 0.5 → filter sinyal pakai max-prob.
+  Detail: `plans/eval/2026-12-01-barrier-balance.md`,
+  `plans/eval/2026-12-01-walk-forward-triple-calibration.md`,
   `plans/eval/2026-12-01-final-retrain-triple.md`.
-  Backup checkpoint lama: `ensemble_best_2026-06-18.pt`,
-  `ensemble_best_2026-12-01_noctx.pt`, `ensemble_best_2026-12-01_return.pt`.
+  Backup checkpoint: `ensemble_best_2026-06-18.pt`,
+  `ensemble_best_2026-12-01_noctx.pt`, `..._return.pt`, `..._triple_asym.pt`.
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
   SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari**; konteks
   1h/4h kini **aktif** di feature pipeline (`Config.feature_timeframes()`).
