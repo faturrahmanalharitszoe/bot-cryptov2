@@ -35,10 +35,12 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   **Retrain balanced selesai (CPU):** val F1 **0.656** (epoch 11, stop 21),
   test F1 **0.591** / acc 0.625; recall long 0.649 / short 0.580 / neutral
   0.706 dengan distribusi test **long 43.1% / short 44.9% / neutral 12.0%**
-  (bias short hilang; test F1 turun dari 0.638 asimetris). Konfirmasi
-  6-pair/4-fold masih antre di Kaggle. Confidence head konstan 0.5 →
-  filter sinyal pakai max-prob.
+  (bias short hilang; test F1 turun dari 0.638 asimetris).
+  **Konfirmasi 6-pair/4-fold selesai:** presisi sinyal 0.3/0.3 = **0.666**
+  (coverage 0.67) vs asimetris 0.651 (0.61), 0.4/0.4 = 0.621, 0.5/0.5 =
+  0.556 → barrier seimbang dikonfirmasi yang terbaik untuk sinyal.
   Detail: `plans/eval/2026-12-01-barrier-balance.md`,
+  `plans/eval/2026-12-01-walk-forward-barrier-sweep.md`,
   `plans/eval/2026-12-01-walk-forward-triple-calibration.md`,
   `plans/eval/2026-12-01-final-retrain-triple.md`.
   Backup checkpoint: `ensemble_best_2026-06-18.pt`,

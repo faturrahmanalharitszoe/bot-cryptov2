@@ -176,8 +176,11 @@ satu pun order dikirim.**
       **Retrain balanced selesai (CPU):** val F1 **0.656** (epoch 11, stop 21),
       test F1 **0.591** / acc 0.625; distribusi test **long 43.1% / short
       44.9% / neutral 12.0%** (bias short hilang; F1 test turun dari 0.638
-      asimetris). Konfirmasi 6-pair/4-fold menunggu GPU queue. Detail:
-      `plans/eval/2026-12-01-barrier-balance.md`.
+      asimetris). **Konfirmasi 6-pair/4-fold:** presisi sinyal **0.666**
+      (coverage 0.67) — tertinggi vs asimetris 0.651, 0.4/0.4 0.621,
+      0.5/0.5 0.556. Detail:
+      `plans/eval/2026-12-01-barrier-balance.md` dan
+      `plans/eval/2026-12-01-walk-forward-barrier-sweep.md`.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
