@@ -53,3 +53,12 @@ def test_compute_for_training_explicit_horizon(tmp_path):
     )
     assert len(features) == len(direction)
     assert len(features) > 0
+
+
+def test_training_features_are_normalized_only(tmp_path):
+    """Raw features with a `_norm` twin must be dropped (train/serve skew)."""
+    pipeline = _pipeline(tmp_path)
+    features, *_ = pipeline.compute_for_training("BTC/USDT", ["5m", "15m"])
+    cols = set(features.columns)
+    raw_dupes = [c for c in cols if f"{c}_norm" in cols]
+    assert raw_dupes == []

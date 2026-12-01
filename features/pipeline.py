@@ -27,6 +27,18 @@ from monitoring.logger import get_logger
 logger = get_logger("features.pipeline")
 
 
+def drop_unscaled_raw_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop raw features that have a `_norm` twin (single source of truth).
+
+    Training, backtest prediction, and experiments must all feed the model
+    the same columns. Raw features can be huge (OBV/VWAP ~1e9) and either
+    explode gradients on CUDA (NaN loss) or silently mismatch what Predictor
+    feeds at inference time.
+    """
+    cols_to_drop = [c.replace("_norm", "") for c in df.columns if c.endswith("_norm")]
+    return df.drop(columns=cols_to_drop, errors="ignore")
+
+
 class FeaturePipeline:
     """
     Full feature engineering pipeline.
@@ -269,10 +281,9 @@ class FeaturePipeline:
         magnitude = magnitude.iloc[:-horizon]
         confidence = confidence.iloc[:-horizon]
 
-        # Drop unscaled raw features so they don't cause exploding gradients in the neural network.
-        # Any feature that has a '_norm' equivalent should be dropped.
-        cols_to_drop = [c.replace("_norm", "") for c in features.columns if c.endswith("_norm")]
-        features = features.drop(columns=cols_to_drop, errors="ignore")
+        # Drop unscaled raw features so the model only sees normalized inputs
+        # (same selection Predictor uses at inference).
+        features = drop_unscaled_raw_features(features)
 
         # Log class distribution so imbalance is always visible
         n_total = len(direction)

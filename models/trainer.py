@@ -692,6 +692,12 @@ class Trainer:
 
             # Backward
             self.optimizer.zero_grad()
+            if not torch.isfinite(total_batch_loss):
+                raise RuntimeError(
+                    "Non-finite training loss at batch %d — aborting instead of "
+                    "saving a NaN model. Check feature scaling (raw features must "
+                    "be dropped in favour of *_norm columns)." % batch_idx
+                )
             total_batch_loss.backward()
 
             # Gradient clipping

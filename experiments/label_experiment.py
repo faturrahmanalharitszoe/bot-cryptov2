@@ -32,7 +32,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from features.pipeline import FeaturePipeline
+from features.pipeline import FeaturePipeline, drop_unscaled_raw_features
 from models.ensemble import EnsembleModel
 from models.predictor import Predictor
 from models.trainer import Trainer, TrainerConfig
@@ -70,6 +70,9 @@ def load_features(config, pairs, timeframes, input_window, stride):
         if df is None or df.empty:
             logger.warning("no features for %s — skipping", symbol)
             continue
+
+        # Same feature selection as training/inference: normalized columns only.
+        df = drop_unscaled_raw_features(df)
 
         feature_cols = [
             c for c in df.columns
@@ -207,6 +210,73 @@ def run_variant(config, X, per_pair, horizon, threshold, epochs,
     }
 
 
+def debug_checks(config, X, per_pair, input_window, stride):
+    """Print data/label stats and run one CUDA forward+backward batch."""
+    import torch
+    from models.trainer import MultiTaskLoss
+
+    puts = lambda *a: print(*a, flush=True)  # noqa: E731
+
+    version_file = PROJECT_ROOT / "VERSION"
+    if version_file.exists():
+        puts("bundle VERSION:", version_file.read_text().strip())
+
+    puts("X shape=%s nan=%d inf=%d max=%.3f" % (
+        X.shape, int(np.isnan(X).sum()), int(np.isinf(X).sum()),
+        float(np.nanmax(X)),
+    ))
+    col_max = X.max(axis=(0, 1))
+    top = np.argsort(col_max)[-5:][::-1]
+    puts("top feature maxima:", [(int(i), float(col_max[i])) for i in top])
+
+    dirs, mags = [], []
+    for symbol, windows, close in per_pair:
+        d, m, _ = make_labels(close, 12, 0.008, input_window, stride)
+        dirs.append(d)
+        mags.append(m)
+    y_dir = np.concatenate(dirs)
+    y_mag = np.concatenate(mags)
+    puts("labels n=%d dir_counts=%s mag_max=%.6f mag_nan=%d mag_inf=%d" % (
+        len(y_dir), np.bincount(y_dir, minlength=3).tolist(),
+        float(np.nanmax(y_mag)),
+        int(np.isnan(y_mag).sum()), int(np.isinf(y_mag).sum()),
+    ))
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    puts("device=%s", device)
+    model = build_model(config, X.shape[2]).to(device)
+    idx = np.arange(256)
+
+    xb = torch.from_numpy(X[idx].copy()).float().to(device)
+    yb = torch.from_numpy(y_dir[idx].copy()).long().to(device)
+    mb = torch.from_numpy(y_mag[idx].copy()).float().unsqueeze(1).to(device)
+    cb = torch.full((256, 1), 0.5, dtype=torch.float32, device=device)
+
+    out = model(xb)
+    logits = out["direction_logits"]
+    puts("logits nan=%s max_abs=%.3f" % (
+        bool(torch.isnan(logits).any()),
+        float(logits.detach().abs().max()),
+    ))
+
+    criterion = MultiTaskLoss(
+        direction_weight=1.0, magnitude_weight=0.5, confidence_weight=0.3,
+        label_smoothing=0.1, focal_loss_gamma=2.0,
+    )
+    losses = criterion(out, {"direction": yb, "magnitude": mb, "confidence": cb})
+    puts("losses:", {k: float(v) for k, v in losses.items()})
+    losses["total_loss"].backward()
+    grad_sum = sum(
+        float(p.grad.detach().norm())
+        for p in model.parameters() if p.grad is not None
+    )
+    nan_grads = sum(
+        1 for p in model.parameters()
+        if p.grad is not None and torch.isnan(p.grad).any()
+    )
+    puts("grad_norm_sum=%.6f nan_grad_tensors=%d" % (grad_sum, nan_grads))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Label-design sweep")
     parser.add_argument("--pairs", nargs="+", default=None)
@@ -214,6 +284,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stride", type=int, default=2)
     parser.add_argument("--variant", nargs=2, type=float, action="append",
                         default=None, metavar=("HORIZON", "THRESHOLD"))
+    parser.add_argument("--debug", action="store_true",
+                        help="Data/label stats + one CUDA forward/backward batch")
     parser.add_argument("--out", default="data/experiments/label_experiment.json")
     args = parser.parse_args(argv)
 
@@ -240,6 +312,10 @@ def main(argv: list[str] | None = None) -> int:
 
     started = datetime.now(timezone.utc)
     X, per_pair = load_features(config, pairs, timeframes, input_window, stride)
+
+    if args.debug:
+        debug_checks(config, X, per_pair, input_window, stride)
+        return 0
 
     results = []
     for i, (horizon, threshold) in enumerate(variants, start=1):
