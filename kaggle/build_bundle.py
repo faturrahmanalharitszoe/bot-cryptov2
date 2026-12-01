@@ -36,6 +36,7 @@ INCLUDE = [
     "main.py",
     "config.yaml",
     "requirements-kaggle.txt",
+    "experiments",
     "storage",
     "features",
     "models",
