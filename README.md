@@ -29,6 +29,7 @@ A modular crypto scalping bot powered by a **CNN-LSTM + Transformer ensemble** d
   - [Data QA](#data-qa)
   - [Testnet Mode](#testnet-mode)
   - [Signal Mode](#signal-mode-telegram-only--no-orders)
+  - [Deployment (VPS 1 core + Kaggle)](#deployment-vps-1-core--kaggle)
   - [Live Mode](#live-mode)
 - [Module Documentation](#module-documentation)
   - [Storage Layer](#storage-layer)
@@ -396,6 +397,15 @@ signal:
   cooldown_minutes: 5           # 1 bar (5m) — high-frequency scalp signals
   position_size_pct: 0.15       # harus sama dengan risk.max_position_pct
   notify_min_prob: 0.60         # --mode signal: kirim Telegram hanya jika max-prob ≥ ini
+  check_interval_sec: 900       # siklus sinyal (VPS 1 core: 15 menit)
+```
+
+#### `runtime` — Runtime Constraints (VPS)
+
+```yaml
+runtime:
+  torch_threads: 1              # VPS 1 core: batasi thread inference
+  allow_local_training: false   # --mode train diblokir; training di Kaggle
 ```
 
 #### `risk` — Risk Management
@@ -641,6 +651,19 @@ It logs signals to SQLite and sends Telegram alerts for signals whose
 max direction probability is at least `signal.notify_min_prob` (default 0.60).
 Use this to collect forward-test signal precision before enabling any
 execution. Requires only `monitoring.telegram` credentials (no API keys).
+
+### Deployment (VPS 1 core + Kaggle)
+
+VPS produksi hanya **1 core**: bot berjalan di sana, sedangkan training dan
+eksperimen berat dijalankan di **Kaggle GPU**. Detail lengkap (alur checkpoint,
+PM2, checklist) ada di [`plans/deployment.md`](plans/deployment.md).
+
+Ringkasan:
+- VPS: `python main.py --mode signal` (atau `--mode testnet`), `--pairs` 3 pair,
+  `runtime.torch_threads: 1`, `signal.check_interval_sec: 900`, dashboard off.
+- Kaggle: `python kaggle/build_bundle.py --run` → unduh
+  `models_saved/ensemble_best.pt` → `scp` ke `models/saved/` di VPS.
+- `--mode train` sengaja diblokir di VPS (`runtime.allow_local_training: false`).
 
 ### Live Mode
 

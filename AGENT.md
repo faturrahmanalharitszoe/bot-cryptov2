@@ -152,8 +152,13 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 - **Config**: parameter apa pun masuk `config.yaml`; secret masuk `.env`.
   Akses via `get_config()`, jangan pernah hardcode angka trading di kode.
 - **Checkpoint model** (`models/saved/*.pt`) **tidak ikut git** (di-ignore).
-  Deploy butuh re-train di tempat, atau transfer file manual, atau lewat
-  `colab_train.ipynb` (GPU Colab gratis).
+  Deploy: training di **Kaggle GPU** (`python kaggle/build_bundle.py --run`),
+  unduh `ensemble_best.pt`, `scp` ke `models/saved/` di VPS. Detail:
+  `plans/deployment.md`.
+- **VPS 1 core**: bot saja (`--mode signal`, lalu `testnet`). Wajib
+  `runtime.torch_threads: 1`, `signal.check_interval_sec: 900`, pair dibatasi
+  3, dashboard dimatikan. `--mode train` diblokir (`allow_local_training:
+  false`) — jangan training/backtest penuh di VPS.
 - **Test dulu**: setiap ubah modul, jalankan test terkait sebelum lanjut.
   Minimum untuk area eksekusi:
   `pytest tests/test_risk_manager.py tests/test_position_tracker.py -v`.
@@ -256,6 +261,7 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 | File | Isi |
 |---|---|
 | [`plans/roadmap.md`](plans/roadmap.md) | **Rencana ke depan** — dari kondisi sekarang ke bot sinyal + auto-trade. Mulai dari sini untuk "apa selanjutnya" |
+| [`plans/deployment.md`](plans/deployment.md) | Deployment VPS 1 core + alur training/checkpoint dari Kaggle |
 | [`plans/architecture.md`](plans/architecture.md) | Desain arsitektur awal (sebagian outdated) |
 | `README.md` | Referensi cepat (outdated di beberapa bagian, lihat §6) |
-| `train_output.txt` | Log training terakhir + hasil evaluasi test |
+| `train_output.txt` | Log training Juni 2026 (historis) |

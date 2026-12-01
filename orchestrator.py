@@ -476,6 +476,7 @@ class LiveOrchestrator:
         ohlcv_interval = self.config.scraping.get("ohlcv", {}).get("update_interval_sec", 300)
         orderbook_interval = self.config.scraping.get("orderbook", {}).get("update_interval_sec", 60)
         sentiment_interval = self.config.scraping.get("sentiment", {}).get("update_interval_sec", 900)
+        signal_interval = self.config.signal.get("check_interval_sec", ohlcv_interval)
 
         # Schedule jobs
         self.scheduler.add_job(
@@ -501,7 +502,7 @@ class LiveOrchestrator:
         )
         self.scheduler.add_job(
             self._job_generate_signals,
-            IntervalTrigger(seconds=ohlcv_interval),  # Same as OHLCV refresh
+            IntervalTrigger(seconds=signal_interval),
             id="generate_signals",
             name="Signal Generation",
             max_instances=1,

@@ -101,6 +101,12 @@ signal:
   cooldown_minutes: 5          # 1 bar cooldown (5m) — high-frequency scalp signals
   position_size_pct: 0.15      # must match risk.max_position_pct so signals pass risk check
   notify_min_prob: 0.60        # signal mode: only notify Telegram above this max-prob
+  check_interval_sec: 900      # VPS 1 core: sinyal tiap 15 menit (bukan tiap bar)
+
+# Runtime constraints — VPS hanya 1 core; komputasi berat (training) di Kaggle.
+runtime:
+  torch_threads: 1             # batasi thread CPU agar VPS tidak jenuh
+  allow_local_training: false  # --mode train diblokir; pakai kernel Kaggle
 
 risk:
   max_position_pct: 0.15       # 15% of portfolio per scalp trade

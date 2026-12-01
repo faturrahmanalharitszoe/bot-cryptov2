@@ -532,6 +532,26 @@ def main():
     if args.pairs:
         config._config["trading"]["pairs"] = args.pairs
 
+    # Runtime constraints (VPS 1 core): cap torch threads, keep training on Kaggle.
+    runtime_cfg = config._config.get("runtime", {}) or {}
+    try:
+        import torch
+        threads = int(runtime_cfg.get("torch_threads", 0) or 0)
+        if threads > 0:
+            torch.set_num_threads(threads)
+            logger.info("torch threads capped at %d", threads)
+    except Exception:
+        pass
+
+    if args.mode == "train" and not runtime_cfg.get("allow_local_training", True):
+        logger.error(
+            "Local training disabled (runtime.allow_local_training=false, VPS 1 core). "
+            "Train on Kaggle: 'python kaggle/build_bundle.py --run', then copy the "
+            "checkpoint to models/saved/ensemble_best.pt. Set "
+            "runtime.allow_local_training: true to override."
+        )
+        sys.exit(1)
+
     # Banner
     logger.info("╔══════════════════════════════════════════════╗")
     logger.info("║       Bot-CryptoV2 — DL Scalping Trading     ║")

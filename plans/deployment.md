@@ -1,0 +1,85 @@
+# Deployment: VPS 1-core (bot) + Kaggle (training)
+
+Konteks: VPS produksi hanya **1 core**, tanpa GPU. Semua pekerjaan berat
+(training, sweep label, walk-forward, backtest besar) dijalankan di **Kaggle
+GPU (T4)**, lalu hasilnya (checkpoint) dipindahkan ke VPS. VPS hanya
+menjalankan bot: scrape ringan, inference, log sinyal, dan Telegram.
+
+## Pembagian peran
+
+| Lingkungan | Peran | Yang dijalankan |
+|---|---|---|
+| **Kaggle GPU** | Training & eksperimen | `python kaggle/build_bundle.py --run`, kernel `bot-cryptov2-train`, `walkforward-eval`, `label-experiment` |
+| **VPS 1 core** | Bot runtime | `python main.py --mode signal` (lalu testnet), Streamlit opsional |
+| **Lokal/dev** | Coding & tes | `pytest`, backtest kecil, smoke test |
+
+## Aturan runtime VPS
+
+- `runtime.torch_threads: 1` — inference tidak memakai lebih dari 1 thread.
+- `runtime.allow_local_training: false` — `--mode train` **diblokir** dan
+  memberi pesan untuk memakai Kaggle. Jangan pernah training di VPS.
+- `signal.check_interval_sec: 900` — siklus sinyal tiap 15 menit, bukan tiap
+  bar 5 menit. Feature pipeline (245 fitur × 4 timeframe) terlalu berat untuk
+  1 core kalau dijalankan tiap menit.
+- Kurangi pair: jalankan `python main.py --mode signal --pairs BTC/USDT ETH/USDT SOL/USDT`
+  (3 pair) sampai terbukti stabil.
+- Dashboard Streamlit: matikan pada VPS 1 core (`monitoring.dashboard.enabled:
+  false`) atau jalankan manual saat perlu; ia proses terpisah dan berebut CPU.
+
+## Alur training → VPS
+
+```bash
+# 1) di mesin dev: build bundle, upload dataset, push kernel
+python kaggle/build_bundle.py --run
+
+# 2) pantau & unduh hasil kernel
+kaggle kernels status faturahmanalul/bot-cryptov2-train
+kaggle kernels output faturahmanalul/bot-cryptov2-train -p kaggle_out
+
+# 3) kirim checkpoint ke VPS
+scp kaggle_out/output/models_saved/ensemble_best.pt user@vps:/path/bot-cryptov2/models/saved/
+
+# 4) restart service di VPS
+pm2 restart bot-crypto        # atau systemctl restart bot-crypto
+```
+
+Verifikasi setelah copy: model harus punya `in_features=245` (245 fitur
+`_norm`). Log startup akan menampilkan `Loaded model ... (input_window=30)`.
+
+## PM2 di VPS (contoh)
+
+```javascript
+{
+  name: "bot-crypto",
+  script: "/usr/local/bin/python3",
+  args: "main.py --mode signal",
+  interpreter: "none",
+  autorestart: true,
+  max_memory_restart: "1G",
+  out_file: "./logs/pm2-bot-out.log",
+  error_file: "./logs/pm2-bot-error.log",
+  merge_logs: true,
+  time: true
+}
+```
+
+Hentikan dashboard (`bot-dashboard`) di VPS 1 core, atau jalankan dengan
+`nice -n 19` hanya saat dibutuhkan.
+
+## Checklist go-live sinyal (bukan order)
+
+- [ ] Checkpoint hasil Kaggle sudah di VPS (`in_features=245`)
+- [ ] `monitoring.telegram.enabled: true` + token/chat_id valid
+- [ ] `signal.notify_min_prob` sesuai selera (0.60 default; 0.45 untuk uji)
+- [ ] `runtime.allow_local_training: false`, `torch_threads: 1`
+- [ ] `signal.check_interval_sec: 900`, pairs dibatasi 3
+- [ ] Log & SQLite sinyal terisi setelah 1–2 siklus
+- [ ] Monitor load VPS (`top`/`htop`) minimal 24 jam sebelum menambah pair
+
+## Batasan yang perlu diingat
+
+- Inference masih menghitung ulang fitur per siklus; pada 1 core ini
+  beberapa detik–belasan detik per pair. Interval 15 menit dan 3 pair dipilih
+  agar aman.
+- Backtest penuh 6 pair juga berat — jalankan di dev/Kaggle, bukan VPS.
+- Jangan menaikkan pair/frekuensi sebelum load VPS terukur stabil.
