@@ -131,12 +131,15 @@ satu pun order dikirim.**
       hari: test macro-F1 **0.553** (checkpoint lama 0.204). Catatan: label
       masih **90% neutral** → akurasi 0.811 di bawah baseline 0.90;
       redesign label wajib sebelum klaim edge.
-- [ ] Finalisasi desain label (horizon & threshold disesuaikan strategi —
-      mis. 30–60 menit @5m) → lock di config, jangan diubah-ubah tiap run.
-      **Blocker utama: threshold ±0.8%/60m menghasilkan 90% neutral** —
-      uji threshold lebih rendah / horizon lebih pendek / triple-barrier.
-- [ ] Retrain di GPU (Kaggle T4 setelah verifikasi telepon; fallback CPU
-      lokal atau Colab) dengan data Fase 1 + label final.
+- [x] **Label sweep (Kaggle T4, 2026-12-01):** 6 varian horizon × threshold,
+      fitur `_norm`-only. Semua varian F1 test ≈ 0.47–0.52 (baseline trivial
+      ≈ 0.21–0.30). Kandidat: **H=24 bar / 0.5%** (val 0.516 / test 0.501,
+      kelas seimbang) atau H=6 / 0.2% (actionable 55%). Detail:
+      `plans/eval/2026-12-01-label-sweep.md`.
+- [ ] **Walk-forward + presisi actionable + baseline momentum** sebelum lock
+      label final (satu split saja belum cukup; butuh precision long/short,
+      bukan recall).
+- [ ] Retrain di GPU (Kaggle T4) dengan label final + aktivasi 1h/4h.
 - [ ] **Baseline comparison wajib** dan dilaporkan: always-neutral,
       momentum naif (EMA cross), buy-and-hold. Model harus beat baseline
       di **walk-forward out-of-sample**, bukan di test set hasil shuffle.

@@ -28,12 +28,13 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
 - **Model: checkpoint baseline v2 (2026-12-01, CPU).** Retrain pada dataset
   Binance 120 hari: test accuracy **0.811**, **macro-F1 0.553** (checkpoint
-  Juni: 0.204), 50 epoch, ~63 s/epoch. **Edge belum terbukti**: label
-  **90% neutral** (70.353 / 77.815 train) karena threshold ±0.8% per 60
-  menit terlalu ketat — akurasi 0.811 masih di bawah baseline "selalu
-  neutral" (~0.90). Fase 2 wajib mendesain ulang label sebelum model dipakai
-  untuk sinyal. Checkpoint lama dibackup: `ensemble_best_2026-06-18.pt`;
-  `train_output.txt` = run Juni (historis).
+  Juni: 0.204), 50 epoch, ~63 s/epoch, **139 fitur `_norm`**. **Edge belum
+  terbukti**: label ±0.8%/60m menghasilkan **90% neutral** sehingga akurasi
+  0.811 di bawah baseline "selalu neutral" (~0.90). Label sweep di GPU
+  (`plans/eval/2026-12-01-label-sweep.md`) menunjukkan F1 ~0.47–0.52 untuk
+  label seimbang — model beat baseline trivial secara macro-F1, tapi
+  **walk-forward + presisi sinyal belum diukur**. Checkpoint lama dibackup:
+  `ensemble_best_2026-06-18.pt`; `train_output.txt` = run Juni (historis).
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
   SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari** sebagai
   konteks (disimpan untuk retrain Fase 2), sumber **Binance spot via DoH**
@@ -216,6 +217,14 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
     `/dev/nvidia*` tidak ada, `torch ...+cpu`. Artinya akun belum eligible
     (verifikasi telepon / kuota). Jalankan `kaggle kernels push -p kaggle/diag`
     lalu cek output sebelum menjalankan kernel training.
+14. **Fitur training WAJIB `_norm`-only.** `compute_for_training` membuang
+    kolom raw yang punya pasangan `_norm`, dan `Predictor` juga hanya memakai
+    `_norm` saat inference. Kode yang memanggil `pipeline.compute()` langsung
+    (mis. eksperimen) harus memakai
+    `features.pipeline.drop_unscaled_raw_features`. Kalau tidak: model melihat
+    fitur raw hingga ~1e9 → **loss NaN di GPU** dan train/serve skew.
+    `Trainer` sekarang abort kalau loss non-finite (tidak menyimpan model NaN).
+    Eksperimen label: `experiments/label_experiment.py`.
 
 ## 7. Safety (WAJIB)
 

@@ -1,0 +1,143 @@
+{
+  "generated_at": "2026-12-01T05:35:05.309121+00:00",
+  "device": "cuda",
+  "pairs": [
+    "BTC/USDT",
+    "ETH/USDT",
+    "SOL/USDT",
+    "BNB/USDT",
+    "XRP/USDT",
+    "DOGE/USDT"
+  ],
+  "timeframes": [
+    "5m",
+    "15m"
+  ],
+  "windows": 103788,
+  "features": 139,
+  "input_window": 30,
+  "stride": 2,
+  "epochs": 20,
+  "variants": [
+    {
+      "horizon_bars": 6,
+      "neutral_threshold": 0.002,
+      "class_counts": {
+        "long": 2810,
+        "short": 2874,
+        "neutral": 4694
+      },
+      "neutral_share": 0.45230294854499903,
+      "actionable_share": 0.5476970514550009,
+      "val_macro_f1": 0.508971392008459,
+      "best_epoch": 6,
+      "epochs_trained": 11,
+      "test_macro_f1": 0.4736112621311535,
+      "test_accuracy": 0.4778377413749695,
+      "majority_baseline_acc": 0.45230294854499903,
+      "long_acc": 0.4110320210456848,
+      "short_acc": 0.6590118408203125,
+      "neutral_acc": 0.4069024324417114
+    },
+    {
+      "horizon_bars": 6,
+      "neutral_threshold": 0.003,
+      "class_counts": {
+        "long": 2030,
+        "short": 2080,
+        "neutral": 6268
+      },
+      "neutral_share": 0.6039699364039314,
+      "actionable_share": 0.3960300635960686,
+      "val_macro_f1": 0.4922929650992513,
+      "best_epoch": 2,
+      "epochs_trained": 7,
+      "test_macro_f1": 0.4750456464267557,
+      "test_accuracy": 0.49431490898132324,
+      "majority_baseline_acc": 0.6039699364039314,
+      "long_acc": 0.5374384522438049,
+      "short_acc": 0.5908653736114502,
+      "neutral_acc": 0.44830888509750366
+    },
+    {
+      "horizon_bars": 12,
+      "neutral_threshold": 0.003,
+      "class_counts": {
+        "long": 2666,
+        "short": 2788,
+        "neutral": 4924
+      },
+      "neutral_share": 0.4744652148776258,
+      "actionable_share": 0.5255347851223743,
+      "val_macro_f1": 0.4802222638068745,
+      "best_epoch": 3,
+      "epochs_trained": 8,
+      "test_macro_f1": 0.46845215256534195,
+      "test_accuracy": 0.4696473181247711,
+      "majority_baseline_acc": 0.4744652148776258,
+      "long_acc": 0.4737434387207031,
+      "short_acc": 0.6330702900886536,
+      "neutral_acc": 0.3748984634876251
+    },
+    {
+      "horizon_bars": 12,
+      "neutral_threshold": 0.005,
+      "class_counts": {
+        "long": 1664,
+        "short": 1794,
+        "neutral": 6920
+      },
+      "neutral_share": 0.6667951435729428,
+      "actionable_share": 0.3332048564270572,
+      "val_macro_f1": 0.4786225255478227,
+      "best_epoch": 8,
+      "epochs_trained": 13,
+      "test_macro_f1": 0.48803610551375726,
+      "test_accuracy": 0.5450953841209412,
+      "majority_baseline_acc": 0.6667951435729428,
+      "long_acc": 0.48557692766189575,
+      "short_acc": 0.562987744808197,
+      "neutral_acc": 0.5547688007354736
+    },
+    {
+      "horizon_bars": 24,
+      "neutral_threshold": 0.005,
+      "class_counts": {
+        "long": 2320,
+        "short": 2520,
+        "neutral": 5538
+      },
+      "neutral_share": 0.5336288302177683,
+      "actionable_share": 0.46637116978223164,
+      "val_macro_f1": 0.515596332476441,
+      "best_epoch": 16,
+      "epochs_trained": 20,
+      "test_macro_f1": 0.5010182032564158,
+      "test_accuracy": 0.5302563309669495,
+      "majority_baseline_acc": 0.5336288302177683,
+      "long_acc": 0.4521551728248596,
+      "short_acc": 0.4793650805950165,
+      "neutral_acc": 0.5861321687698364
+    },
+    {
+      "horizon_bars": 12,
+      "neutral_threshold": 0.008,
+      "class_counts": {
+        "long": 815,
+        "short": 947,
+        "neutral": 8616
+      },
+      "neutral_share": 0.830217768356138,
+      "actionable_share": 0.16978223164386202,
+      "val_macro_f1": 0.505805886065275,
+      "best_epoch": 13,
+      "epochs_trained": 18,
+      "test_macro_f1": 0.5230774103031944,
+      "test_accuracy": 0.7760647535324097,
+      "majority_baseline_acc": 0.830217768356138,
+      "long_acc": 0.38773006200790405,
+      "short_acc": 0.35269272327423096,
+      "neutral_acc": 0.859331488609314
+    }
+  ]
+}
