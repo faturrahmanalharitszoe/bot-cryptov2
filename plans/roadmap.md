@@ -154,15 +154,22 @@ satu pun order dikirim.**
       short 0.66 / neutral 0.63. **Confidence head belum terkalibrasi**
       (avg conf benar 0.617 vs salah 0.621) → filter confidence belum bisa
       dipakai. Detail: `plans/eval/2026-12-01-final-retrain-context.md`.
-- [ ] **Triple-barrier labels** (TP/SL/horizon) supaya label selaras dengan
-      cara trade dikelola.
-- [ ] **Kalibrasi confidence** (temperature scaling di val set) lalu ukur
-      presisi sinyal pada top-X% confidence (bukan rata-rata).
+- [x] **Triple-barrier + kalibrasi (walk-forward 2026-12-01):** triple
+      TP 0.5%/SL 0.3%/H=12 mengalahkan return: F1 **0.595 vs 0.579**,
+      presisi sinyal **0.633 vs 0.517** (di atas breakeven ~0.55).
+      Presisi top-20% confidence **0.883** (top-10% 0.927) vs momentum 0.320.
+      Temperature scaling tidak menambah nilai (ECE mentah sudah ±0.04;
+      ranking tidak berubah) — filter max-prob mentah sudah efektif.
+      Detail: `plans/eval/2026-12-01-walk-forward-triple-calibration.md`.
+- [x] **Adopsi label triple-barrier** (`model.labels.mode: triple`).
+- [ ] **Retrain final dengan triple labels** (kernel v8) → checkpoint baru.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
       tapi **HANYA mengirim Telegram** (pair, arah, confidence, entry, SL,
       TP, fitur pendukung) + log semua sinyal ke SQLite. Tidak ada order.
+      **Filter**: hanya kirim jika max-prob ≥ threshold (target presisi
+      > breakeven + margin).
 - [ ] Evaluasi retrospective otomatis: bandingkan sinyal terkirim vs harga
       aktual N-menit kemudian → hitung presisi & profit factor sinyal.
 
