@@ -2,22 +2,22 @@
 
 Checkpoint: `models/saved/ensemble_best.pt` (3.25 MB, 245 fitur `_norm`).
 Label: triple-barrier TP 0.5% / SL 0.3% / horizon 12 bar.
-Catatan: retrain dijalankan di **CPU lokal** karena antrean GPU Kaggle macet
->40 menit; kernel GPU (v8) tetap ter-queue, hasil CPU ini yang dipakai.
+Retrain dijalankan di **GPU Kaggle (kernel v8)**; fallback CPU juga selesai
+(val 0.673 / test 0.636) dan disimpan sebagai `ensemble_best_2026-12-01_triple_cpu.pt`.
 
-## Hasil
+## Hasil (GPU)
 
 | Split | Metrik | Nilai |
 |---|---|---|
-| Val (best, epoch 13) | macro-F1 | **0.6727** |
-| Test | macro-F1 | **0.6363** |
-| Test | accuracy | 0.6489 |
-| Test | magnitude MAE | 0.00125 (0.125%) |
-| Test | long recall | 0.568 (n=2.690, 25.9%) |
-| Test | short recall | 0.626 (n=5.347, 51.5%) |
-| Test | neutral recall | 0.795 (n=2.338, 22.5%) |
+| Val (best, epoch 13) | macro-F1 | **0.6789** |
+| Test | macro-F1 | **0.6382** |
+| Test | accuracy | 0.6542 |
+| Test | magnitude MAE | 0.00147 (0.147%) |
+| Test | long recall | 0.544 (n=2.690, 25.9%) |
+| Test | short recall | 0.655 (n=5.347, 51.5%) |
+| Test | neutral recall | 0.780 (n=2.338, 22.5%) |
 
-Early stopping epoch 23 (best epoch 13), ~58 detik/epoch di CPU.
+Early stopping epoch 23 (best epoch 13).
 
 ## Temuan
 

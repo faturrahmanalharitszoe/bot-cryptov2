@@ -32,11 +32,12 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   pada top-20% confidence **0.883** (top-10% 0.927) vs momentum 0.320.
   Temperature scaling tidak menambah nilai (ECE mentah ±0.04; ranking
   max-prob sudah efektif) → filter sinyal pakai max-prob mentah.
-  Retrain final triple (2026-12-01, **CPU fallback** karena queue GPU macet):
-  val macro-F1 **0.673** (epoch 13), test F1 **0.636** / acc 0.649; recall
-  long 0.57 / short 0.63 / neutral 0.79. Barrier asimetris (TP 0.5% vs SL
-  0.3%) → kelas **short 51.5% vs long 25.9%** di test split; confidence
-  head konstan 0.5, jadi filter pakai max-prob. Detail:
+  Retrain final triple (2026-12-01, kernel GPU v8): val macro-F1 **0.679**
+  (epoch 13), test F1 **0.638** / acc 0.654; recall long 0.54 / short 0.66 /
+  neutral 0.78. (Fallback CPU juga selesai: val 0.673 / test 0.636 — dipakai
+  sebagai pembanding, checkpoint GPU yang aktif.) Barrier asimetris
+  (TP 0.5% vs SL 0.3%) → kelas **short 51.5% vs long 25.9%** di test split;
+  confidence head konstan 0.5, jadi filter pakai max-prob. Detail:
   `plans/eval/2026-12-01-walk-forward-triple-calibration.md` dan
   `plans/eval/2026-12-01-final-retrain-triple.md`.
   Backup checkpoint lama: `ensemble_best_2026-06-18.pt`,
