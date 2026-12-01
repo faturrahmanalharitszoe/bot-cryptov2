@@ -31,14 +31,19 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
   seimbang 35.8%/36.9%, sebelumnya 19.9%/41.1%), 245 fitur `_norm`.
   Walk-forward asimetris lama: F1 0.595 / presisi sinyal 0.633 / top-20%
   confidence 0.883. Walk-forward **indikatif** symmetric 0.3/0.3: F1 0.522 /
-  presisi sinyal 0.551, lebih baik dari 0.5/0.3 (0.488/0.485). Retrain
-  balanced dijalankan (CPU); konfirmasi 6-pair/4-fold menunggu kernel
-  Kaggle. Confidence head konstan 0.5 → filter sinyal pakai max-prob.
+  presisi sinyal 0.551, lebih baik dari 0.5/0.3 (0.488/0.485).
+  **Retrain balanced selesai (CPU):** val F1 **0.656** (epoch 11, stop 21),
+  test F1 **0.591** / acc 0.625; recall long 0.649 / short 0.580 / neutral
+  0.706 dengan distribusi test **long 43.1% / short 44.9% / neutral 12.0%**
+  (bias short hilang; test F1 turun dari 0.638 asimetris). Konfirmasi
+  6-pair/4-fold masih antre di Kaggle. Confidence head konstan 0.5 →
+  filter sinyal pakai max-prob.
   Detail: `plans/eval/2026-12-01-barrier-balance.md`,
   `plans/eval/2026-12-01-walk-forward-triple-calibration.md`,
   `plans/eval/2026-12-01-final-retrain-triple.md`.
   Backup checkpoint: `ensemble_best_2026-06-18.pt`,
-  `ensemble_best_2026-12-01_noctx.pt`, `..._return.pt`, `..._triple_asym.pt`.
+  `ensemble_best_2026-12-01_noctx.pt`, `..._return.pt`, `..._triple_asym.pt`,
+  `..._triple_cpu.pt`.
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
   SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari**; konteks
   1h/4h kini **aktif** di feature pipeline (`Config.feature_timeframes()`).

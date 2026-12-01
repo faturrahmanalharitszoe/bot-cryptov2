@@ -38,3 +38,11 @@ Symmetric 0.3/0.3 lebih baik di F1 dan presisi sinyal (di semua fold:
 2. `risk.take_profit_levels` masih [0.5%, 0.8%, 1.2%] sementara label baru
    memakai TP 0.3%. Untuk konsistensi trainâ†”eksekusi, TP/SL eksekusi perlu
    diselaraskan (mis. TP 0.3% / SL 0.3%) saat masuk Fase 3.
+
+## Retrain balanced (2026-12-01, CPU)
+
+- Val F1 **0.656** (epoch 11; early stop epoch 21)
+- Test: acc **0.625**, macro-F1 **0.591**, magnitude MAE 0.00097
+- Distribusi test: long **43.1%** (recall 0.649) / short **44.9%** (recall 0.580) / neutral **12.0%** (recall 0.706)
+- Bias short hilang; test F1 turun dari 0.638 (asimetris) — metrik utama tetap presisi sinyal walk-forward 6-pair/4-fold (pending GPU).
+

@@ -172,8 +172,11 @@ satu pun order dikirim.**
 - [x] **Seimbangkan barrier (2026-12-01):** symmetric **TP 0.3%/SL 0.3%/H12**
       → long 35.8% / short 36.9% (rasio 0.97, sebelumnya 0.48). Walk-forward
       indikatif 2 pair/3 fold: F1 **0.522** / presisi sinyal **0.551** vs
-      asimetris 0.488/0.485. Config diubah; retrain balanced dijalankan.
-      Konfirmasi 6-pair/4-fold menunggu GPU queue. Detail:
+      asimetris 0.488/0.485. Config diubah.
+      **Retrain balanced selesai (CPU):** val F1 **0.656** (epoch 11, stop 21),
+      test F1 **0.591** / acc 0.625; distribusi test **long 43.1% / short
+      44.9% / neutral 12.0%** (bias short hilang; F1 test turun dari 0.638
+      asimetris). Konfirmasi 6-pair/4-fold menunggu GPU queue. Detail:
       `plans/eval/2026-12-01-barrier-balance.md`.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
