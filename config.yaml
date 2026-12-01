@@ -35,8 +35,8 @@ model:
   # Definisi label — SATU sumber kebenaran untuk training, backtest, dan evaluasi.
   # Dipakai features/pipeline.py::compute_for_training. Jangan hardcode di kode.
   labels:
-    horizon_bars: 12         # prediksi N bar ke depan (12 × 5m = 60 menit)
-    neutral_threshold: 0.008 # |future_return| ≤ 0.8% → Neutral
+    horizon_bars: 6          # 6 × 5m = 30 menit (pemenang walk-forward)
+    neutral_threshold: 0.002 # |future_return| ≤ 0.2% → Neutral
 
   retrain_interval_hours: 24
   ensemble_weights:

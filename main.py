@@ -90,7 +90,7 @@ def run_backtest(config: Config, logger) -> None:
 
     bt_cfg = BacktestConfig.from_config_dict(config.backtest)
     pairs = config.trading.get("pairs", ["BTC/USDT"])
-    timeframes = config.trading.get("timeframes", ["1h"])
+    timeframes = config.feature_timeframes()
     # Base timeframe = timeframe di mana fitur disimpan dan sinyal dibuat.
     # Harus sama dengan yang dipakai training (fitur dihitung dari base_timeframe).
     primary_tf = config.trading.get("base_timeframe", "5m")
@@ -252,7 +252,7 @@ def run_train(config: Config, logger) -> None:
     from models.predictor import Predictor
 
     pairs = config.trading.get("pairs", ["BTC/USDT"])
-    timeframes = config.trading.get("timeframes", ["1h"])
+    timeframes = config.feature_timeframes()
     input_window = config.model.get("input_window", 30)
     base_timeframe = config.trading.get("base_timeframe", "5m")
     train_cfg = config.model.get("training", {}) or {}

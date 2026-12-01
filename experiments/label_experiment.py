@@ -291,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = get_config()
     pairs = args.pairs or config.trading.get("pairs", [])
-    timeframes = config.trading.get("timeframes", ["5m", "15m"])
+    timeframes = config.feature_timeframes()
     input_window = int(config.model.get("input_window", 30))
     stride = max(1, args.stride)
     variants = ([(int(h), float(t)) for h, t in args.variant]

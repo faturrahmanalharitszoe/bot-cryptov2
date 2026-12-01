@@ -404,7 +404,7 @@ def main(argv: list[str] | None = None) -> int:
 
     config = get_config()
     pairs = args.pairs or config.trading.get("pairs", [])
-    timeframes = config.trading.get("timeframes", ["5m", "15m"])
+    timeframes = config.feature_timeframes()
     args.input_window = int(config.model.get("input_window", 30))
     args.stride = max(1, args.stride)
 

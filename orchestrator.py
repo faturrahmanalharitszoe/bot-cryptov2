@@ -70,6 +70,7 @@ class LiveOrchestrator:
         self.feature_pipeline = FeaturePipeline(
             parquet_store=self.parquet_store,
             base_timeframe=self.base_timeframe,
+            timeframes=self.config.feature_timeframes(),
         )
 
         # Initialize model (deferred until checkpoint is loaded)

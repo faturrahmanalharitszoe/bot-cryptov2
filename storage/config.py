@@ -99,6 +99,19 @@ class Config:
     def monitoring(self) -> Dict:
         return self._config.get("monitoring", {})
 
+    def feature_timeframes(self) -> list:
+        """All timeframes fed to the feature pipeline.
+
+        Base signal timeframes + context timeframes (1h/4h), de-duplicated in
+        order. Training, backtest, orchestrator, and experiments must all use
+        this so the model sees exactly the same columns everywhere.
+        """
+        tfs = list(self.trading.get("timeframes", []))
+        for tf in self.trading.get("context_timeframes", []) or []:
+            if tf not in tfs:
+                tfs.append(tf)
+        return tfs
+
     def get_api_keys(self, market: str = "testnet") -> tuple:
         """Get API key and secret for the specified market."""
         if market == "testnet":
