@@ -88,6 +88,7 @@ python tools/data_qa.py            # gate kualitas data (exit 1 jika gagal)
 python main.py --mode train        # latih ulang ensemble
 python main.py --mode backtest     # simulasi + analytics + Monte Carlo
 python main.py --mode testnet      # live loop di Binance testnet/demo
+python main.py --mode signal       # Telegram-only signals, NO orders (max-prob filter)
 python main.py --mode live         # UANG NYATA — jangan dijalankan (lihat §7)
 
 # Maintenance

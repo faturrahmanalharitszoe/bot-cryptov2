@@ -183,11 +183,13 @@ satu pun order dikirim.**
       `plans/eval/2026-12-01-walk-forward-barrier-sweep.md`.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
-- [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
-      tapi **HANYA mengirim Telegram** (pair, arah, confidence, entry, SL,
-      TP, fitur pendukung) + log semua sinyal ke SQLite. Tidak ada order.
-      **Filter**: hanya kirim jika max-prob ≥ threshold (target presisi
-      > breakeven + margin).
+- [x] **Mode `python main.py --mode signal` (2026-12-01):** orchestrator
+      jalan normal tapi **HANYA mengirim Telegram** (pair, arah, confidence,
+      entry, SL, TP, probabilitas) + log semua sinyal ke SQLite. Tidak ada
+      order; exchange tidak dikoneksikan. Filter: hanya kirim jika
+      max-prob ≥ `signal.notify_min_prob` (0.60). `risk.take_profit_levels`
+      diselaraskan ke [0.3%, 0.5%, 0.8%]. Smoke test 1 pair OK.
+      **Belum** dijalankan 3–4 minggu untuk mengukur presisi forward.
 - [ ] Evaluasi retrospective otomatis: bandingkan sinyal terkirim vs harga
       aktual N-menit kemudian → hitung presisi & profit factor sinyal.
 

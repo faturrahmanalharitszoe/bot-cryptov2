@@ -466,7 +466,7 @@ python main.py --mode <MODE> [OPTIONS]
 
 | Option | Description |
 |--------|-------------|
-| `--mode` | Operating mode: `backtest`, `testnet`, `live`, `train`, `scrape` |
+| `--mode` | Operating mode: `backtest`, `testnet`, `live`, `signal`, `train`, `scrape` |
 | `--config` | Path to custom config.yaml (default: `./config.yaml`) |
 | `--pairs` | Override trading pairs (e.g., `BTC/USDT ETH/USDT`) |
 | `--symbols` | Override symbols for training/scraping |
@@ -597,6 +597,18 @@ python main.py --mode testnet
 4. Executes trades on testnet with simulated money
 5. Sends Telegram notifications (if configured)
 6. Runs the Streamlit dashboard on port 8501
+
+### Signal Mode (Telegram only — no orders)
+
+```bash
+python main.py --mode signal
+```
+
+Runs the same scrape → feature → prediction loop, but **never places orders**.
+It logs signals to SQLite and sends Telegram alerts for signals whose
+max direction probability is at least `signal.notify_min_prob` (default 0.60).
+Use this to collect forward-test signal precision before enabling any
+execution. Requires only `monitoring.telegram` credentials (no API keys).
 
 ### Live Mode
 

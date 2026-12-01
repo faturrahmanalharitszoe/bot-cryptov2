@@ -104,6 +104,16 @@ class LiveOrchestrator:
             initial_capital=10000.0,  # TODO: get from exchange balance
         )
 
+        # Notifications — signal mode sends Telegram alerts instead of orders
+        from monitoring.notifier import TelegramNotifier
+        tg_cfg = config.monitoring.get("telegram", {}) or {}
+        self.notifier = TelegramNotifier(
+            bot_token=tg_cfg.get("bot_token", ""),
+            chat_id=tg_cfg.get("chat_id", ""),
+            enabled=bool(tg_cfg.get("enabled", False)),
+        )
+        self.notify_min_prob = float(config.signal.get("notify_min_prob", 0.60))
+
         # Scheduler
         self.scheduler = BackgroundScheduler()
 
@@ -168,16 +178,8 @@ class LiveOrchestrator:
 
         for symbol in self.pairs:
             try:
-                # Get current price
-                ticker = self.exchange.get_ticker(symbol)
-                if ticker is None:
-                    continue
-                current_price = ticker.get("last", 0)
-                if current_price <= 0:
-                    continue
-                current_prices[symbol] = current_price
-
-                # Load features at the base timeframe (same one used by training)
+                # Load features first: signal mode runs without an exchange
+                # connection, and the latest close is a valid price source.
                 primary_tf = self.base_timeframe
                 features_df = self.parquet_store.load_features(symbol, primary_tf)
                 if features_df is None or features_df.empty:
@@ -190,6 +192,19 @@ class LiveOrchestrator:
                 if features_df is None or len(features_df) < 30:
                     continue
 
+                if self.mode == "signal":
+                    current_price = float(features_df["close"].iloc[-1])
+                else:
+                    # Get current price from the exchange
+                    ticker = self.exchange.get_ticker(symbol)
+                    if ticker is None:
+                        continue
+                    current_price = ticker.get("last", 0)
+
+                if current_price <= 0:
+                    continue
+                current_prices[symbol] = current_price
+
                 if self.predictor is None:
                     logger.debug("No model loaded, skipping prediction for %s", symbol)
                     continue
@@ -198,6 +213,11 @@ class LiveOrchestrator:
                 prediction = self.predictor.predict_from_dataframe(features_df, symbol)
                 if prediction is None:
                     continue
+
+                # The trained confidence head is constant (targets were 0.5);
+                # max direction probability is the meaningful confidence.
+                max_prob = float(max(prediction.direction_probs.values()))
+                prediction.confidence = max_prob
 
                 # Generate signal
                 signal = self.signal_generator.generate(
@@ -221,6 +241,17 @@ class LiveOrchestrator:
                     continue
 
                 logger.info("Signal: %s", signal)
+
+                if self.mode == "signal":
+                    # Signal-only: alert via Telegram, never place orders.
+                    if max_prob >= self.notify_min_prob:
+                        self._notify_signal(signal, prediction)
+                    else:
+                        logger.debug(
+                            "Signal %s skipped: max_prob %.3f < %.2f",
+                            symbol, max_prob, self.notify_min_prob,
+                        )
+                    continue
 
                 # Risk check
                 approved, reasons = self.risk_manager.check_signal(signal)
@@ -310,8 +341,23 @@ class LiveOrchestrator:
             total = self.risk_manager.current_portfolio_value + unrealized
             self.risk_manager.update_portfolio_value(total)
 
+    def _notify_signal(self, signal, prediction) -> None:
+        """Send a signal-only alert via Telegram (never executes orders)."""
+        try:
+            from signals.formatting import format_signal_message
+            text = format_signal_message(signal, prediction)
+            if not self.notifier.send_message(text):
+                logger.warning(
+                    "Signal notification not sent — enable monitoring.telegram "
+                    "and set bot_token/chat_id",
+                )
+        except Exception as e:
+            logger.error("Failed to send signal notification: %s", e)
+
     def _job_update_trailing_stops(self) -> None:
         """Update trailing stop-losses for all open positions."""
+        if self.mode == "signal":
+            return
         for pos in self.tracker.get_all_positions():
             try:
                 ticker = self.exchange.get_ticker(pos.symbol)
@@ -417,11 +463,14 @@ class LiveOrchestrator:
         """Start the orchestrator with scheduled jobs."""
         self._running = True
 
-        try:
-            self.exchange.connect()
-        except Exception as e:
-            logger.error("Failed to connect to exchange: %s", e)
-            return
+        if self.mode != "signal":
+            try:
+                self.exchange.connect()
+            except Exception as e:
+                logger.error("Failed to connect to exchange: %s", e)
+                return
+        else:
+            logger.info("Signal mode: exchange connection skipped (no orders)")
 
         # Update intervals from config
         ohlcv_interval = self.config.scraping.get("ohlcv", {}).get("update_interval_sec", 300)
@@ -489,7 +538,13 @@ class LiveOrchestrator:
     def stop(self) -> None:
         """Stop the orchestrator gracefully."""
         self._running = False
-        self.scheduler.shutdown(wait=False)
+        if self.scheduler.running:
+            self.scheduler.shutdown(wait=False)
+
+        if self.mode == "signal":
+            self._job_save_state()
+            logger.info("Signal mode stopped — no positions to close.")
+            return
 
         # Close all open positions on shutdown
         for pos in self.tracker.get_all_positions():

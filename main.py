@@ -33,7 +33,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--mode",
         type=str,
-        choices=["backtest", "testnet", "live", "train", "scrape"],
+        choices=["backtest", "testnet", "live", "signal", "train", "scrape"],
         default="backtest",
         help="Operating mode (default: backtest)",
     )
@@ -545,6 +545,7 @@ def main():
         "backtest": run_backtest,
         "testnet": lambda c, l: run_live(c, l, mode="testnet"),
         "live": lambda c, l: run_live(c, l, mode="live"),
+        "signal": lambda c, l: run_live(c, l, mode="signal"),
         "train": run_train,
         "scrape": run_scrape,
     }
