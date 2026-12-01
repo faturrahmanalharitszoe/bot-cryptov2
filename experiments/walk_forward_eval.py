@@ -1,19 +1,23 @@
 """
-Walk-forward evaluation + signal precision + momentum baseline (Fase 2 gate).
+Walk-forward evaluation: labels (return / triple-barrier), signal precision,
+confidence calibration, and baselines.
 
-For each candidate label config (horizon, threshold) and each walk-forward fold:
-    train -> validate -> test (time-ordered, no shuffle across folds)
-and report:
-    macro-F1, accuracy, per-class precision/recall
-    signal precision  (precision among actionable / non-neutral predictions)
-    coverage          (fraction of actionable predictions)
+For each label spec and each walk-forward fold (train -> val -> test, time
+ordered):
+    * train the model
+    * fit a temperature on the validation logits
+    * evaluate raw vs calibrated confidence:
+        - macro-F1 / accuracy / per-class precision-recall
+        - signal precision (precision among actionable predictions)
+        - ECE (expected calibration error)
+        - precision in the top-X% most confident predictions
 
-Baselines evaluated on the same test windows:
-    always-neutral, momentum (past k-bar return > threshold)
+Baselines on the same test windows: always-neutral, momentum.
 
-Usage (local):
-    python experiments/walk_forward_eval.py --pairs BTC/USDT --epochs 2 \
-        --train-days 10 --val-days 2 --test-days 3 --step-days 3
+Usage (local smoke):
+    python experiments/walk_forward_eval.py --pairs BTC/USDT --epochs 1 \
+        --train-days 10 --val-days 2 --test-days 3 --step-days 30 \
+        --label-spec return:6:0.002 --label-spec triple:0.005:0.003:12
 """
 
 from __future__ import annotations
@@ -21,7 +25,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -32,7 +35,14 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from features.labels import make_labels as build_labels
 from features.pipeline import FeaturePipeline, drop_unscaled_raw_features
+from models.calibration import (
+    expected_calibration_error,
+    fit_temperature,
+    softmax,
+    top_confidence_metrics,
+)
 from models.ensemble import EnsembleModel
 from models.predictor import Predictor
 from models.trainer import Trainer, TrainerConfig
@@ -47,11 +57,22 @@ CLASSES = ("long", "short", "neutral")
 
 
 # ---------------------------------------------------------------------------
-# Metrics (pure functions — unit tested)
+# Specs & metrics
 # ---------------------------------------------------------------------------
 
+def parse_label_spec(spec: str) -> dict:
+    """Parse 'return:H:T' or 'triple:TP:SL:H' into a dict."""
+    parts = spec.split(":")
+    if parts[0] == "return" and len(parts) == 3:
+        return {"mode": "return", "horizon_bars": int(parts[1]),
+                "neutral_threshold": float(parts[2])}
+    if parts[0] == "triple" and len(parts) == 4:
+        return {"mode": "triple", "take_profit": float(parts[1]),
+                "stop_loss": float(parts[2]), "horizon_bars": int(parts[3])}
+    raise ValueError(f"invalid label spec: {spec}")
+
+
 def classification_metrics(preds, targets) -> dict:
-    """Accuracy, macro-F1, per-class precision/recall, signal precision, coverage."""
     preds = np.asarray(preds, dtype=np.int64)
     targets = np.asarray(targets, dtype=np.int64)
     n = len(preds)
@@ -66,12 +87,8 @@ def classification_metrics(preds, targets) -> dict:
         recall = tp / (tp + fn) if (tp + fn) else 0.0
         f1 = 2 * precision * recall / (precision + recall) if (precision + recall) else 0.0
         f1s.append(f1)
-        per_class[name] = {
-            "precision": precision,
-            "recall": recall,
-            "f1": f1,
-            "support": int((targets == c).sum()),
-        }
+        per_class[name] = {"precision": precision, "recall": recall,
+                           "f1": f1, "support": int((targets == c).sum())}
 
     actionable = preds != 2
     n_actionable = int(actionable.sum())
@@ -90,7 +107,6 @@ def classification_metrics(preds, targets) -> dict:
 
 
 def momentum_predictions(close, end_idx, lookback=12, threshold=0.0) -> np.ndarray:
-    """Direction from the past `lookback`-bar return (0=long,1=short,2=neutral)."""
     close = np.asarray(close, dtype=np.float64)
     end_idx = np.asarray(end_idx, dtype=np.int64)
     past = close[np.clip(end_idx - lookback, 0, len(close) - 1)]
@@ -101,15 +117,7 @@ def momentum_predictions(close, end_idx, lookback=12, threshold=0.0) -> np.ndarr
     return preds
 
 
-def make_folds(
-    t_min: pd.Timestamp,
-    t_max: pd.Timestamp,
-    train_days: float,
-    val_days: float,
-    test_days: float,
-    step_days: float,
-) -> list[dict]:
-    """Rolling time folds; only folds whose test window fits in the data."""
+def make_folds(t_min, t_max, train_days, val_days, test_days, step_days) -> list[dict]:
     day = pd.Timedelta(days=1)
     folds = []
     start = pd.Timestamp(t_min)
@@ -120,81 +128,60 @@ def make_folds(
         test_end = val_end + day * test_days
         if test_end > t_max:
             break
-        folds.append({
-            "train": (start, train_end),
-            "val": (train_end, val_end),
-            "test": (val_end, test_end),
-        })
+        folds.append({"train": (start, train_end), "val": (train_end, val_end),
+                      "test": (val_end, test_end)})
         start = start + day * step_days
     return folds
 
 
 # ---------------------------------------------------------------------------
-# Data
+# Data & model helpers
 # ---------------------------------------------------------------------------
 
 def load_windows(config, pairs, timeframes, input_window, stride):
-    """Compute windows once per pair; keep end timestamps, close and end indices."""
     store = ParquetStore(config.storage.get("data_dir", "data"))
     pipeline = FeaturePipeline(
         parquet_store=store,
         base_timeframe=config.trading.get("base_timeframe", "5m"),
     )
-
     per_pair = []
     for symbol in pairs:
         df = pipeline.compute(symbol, timeframes)
         if df is None or df.empty:
             continue
         df = drop_unscaled_raw_features(df)
-
-        cols = [
-            c for c in df.columns
-            if c not in SKIP_COLS and df[c].dtype in (np.float64, np.int64, float, int)
-        ]
-        X = np.nan_to_num(
-            df[cols].values.astype(np.float32), nan=0.0, posinf=0.0, neginf=0.0,
-        )
+        cols = [c for c in df.columns
+                if c not in SKIP_COLS and df[c].dtype in (np.float64, np.int64, float, int)]
+        X = np.nan_to_num(df[cols].values.astype(np.float32),
+                          nan=0.0, posinf=0.0, neginf=0.0)
         timestamps = pd.to_datetime(df["timestamp"]).values
-        close = df["close"].values.astype(np.float64)
-
         windows = Predictor.create_sliding_windows(X, window_size=input_window)[::stride]
-        end_idx = np.arange(input_window - 1, len(close))[::stride]
-
+        end_idx = np.arange(input_window - 1, len(df))[::stride]
         per_pair.append({
             "symbol": symbol,
             "windows": windows,
             "end_idx": end_idx,
             "end_ts": pd.to_datetime(timestamps[end_idx]),
-            "close": close,
+            "close": df["close"].values.astype(np.float64),
+            "high": df["high"].values.astype(np.float64),
+            "low": df["low"].values.astype(np.float64),
         })
         logger.info("%s: %d windows", symbol, len(windows))
-
     if not per_pair:
         raise SystemExit("no features built")
     return per_pair
 
 
-def make_labels(close, horizon, threshold, window, stride):
-    future = np.full(len(close), np.nan, dtype=np.float64)
-    future[:-horizon] = close[horizon:] / close[:-horizon] - 1.0
-    direction = np.full(len(close), 2, dtype=np.int64)
-    direction[future > threshold] = 0
-    direction[future < -threshold] = 1
-    magnitude = np.nan_to_num(
-        np.abs(future), nan=0.0, posinf=0.0, neginf=0.0,
-    ).astype(np.float32)
-    confidence = np.full(len(close), 0.5, dtype=np.float32)
-    return (
-        direction[window - 1:][::stride],
-        magnitude[window - 1:][::stride],
-        confidence[window - 1:][::stride],
+def labels_for_pair(pair, spec, window, stride):
+    d, m, c = build_labels(
+        pair["close"], pair["high"], pair["low"], spec["mode"],
+        spec["horizon_bars"],
+        threshold=spec.get("neutral_threshold", 0.0),
+        take_profit=spec.get("take_profit", 0.0),
+        stop_loss=spec.get("stop_loss", 0.0),
     )
+    return d[window - 1:][::stride], m[window - 1:][::stride], c[window - 1:][::stride]
 
-
-# ---------------------------------------------------------------------------
-# Model helpers
-# ---------------------------------------------------------------------------
 
 def build_model(config, in_features):
     m = config.model
@@ -245,48 +232,34 @@ def make_loader(X, y_dir, y_mag, y_conf, batch_size, sampler=None):
     return DataLoader(ds, shuffle=False, **kwargs)
 
 
-def predict_loader(model, loader, device):
+def predict_logits(model, loader, device):
     import torch
 
     model.eval()
-    preds, targets = [], []
+    logits, targets = [], []
     with torch.no_grad():
         for X, y_dir, _, _ in loader:
-            logits = model(X.to(device))["direction_logits"]
-            preds.append(logits.argmax(dim=1).cpu().numpy())
+            logits.append(model(X.to(device))["direction_logits"].cpu().numpy())
             targets.append(y_dir.numpy())
-    return np.concatenate(preds), np.concatenate(targets)
-
-
-def concat_slice(per_pair, key, mask):
-    return np.concatenate([p[key][mask(p)] for p in per_pair])
+    return np.concatenate(logits), np.concatenate(targets)
 
 
 # ---------------------------------------------------------------------------
-# Main evaluation
+# Evaluation
 # ---------------------------------------------------------------------------
 
-def evaluate_candidate(config, per_pair, horizon, threshold, folds, args,
-                       scratch: Path) -> dict:
-    labels = []
-    for pair in per_pair:
-        d, m, c = make_labels(pair["close"], horizon, threshold,
-                              args.input_window, args.stride)
-        labels.append((d, m, c))
+def evaluate_spec(config, per_pair, spec, folds, args, scratch: Path) -> dict:
+    labels = [labels_for_pair(p, spec, args.input_window, args.stride) for p in per_pair]
 
     fold_results = []
     for fi, fold in enumerate(folds, start=1):
         def idx_for(window):
-            return [
-                np.where((p["end_ts"] >= window[0]) & (p["end_ts"] < window[1]))[0]
-                for p in per_pair
-            ]
+            return [np.where((p["end_ts"] >= window[0]) & (p["end_ts"] < window[1]))[0]
+                    for p in per_pair]
 
-        tr_idx = idx_for(fold["train"])
-        va_idx = idx_for(fold["val"])
-        te_idx = idx_for(fold["test"])
+        tr_idx, va_idx, te_idx = idx_for(fold["train"]), idx_for(fold["val"]), idx_for(fold["test"])
 
-        def gather(idx_list, which):
+        def gather(idx_list):
             Xs, ds, ms, cs = [], [], [], []
             for p, (d, m, c), idx in zip(per_pair, labels, idx_list):
                 if len(idx) == 0:
@@ -297,14 +270,10 @@ def evaluate_candidate(config, per_pair, horizon, threshold, folds, args,
                 cs.append(c[idx])
             if not Xs:
                 return None
-            return (
-                np.concatenate(Xs), np.concatenate(ds),
-                np.concatenate(ms), np.concatenate(cs),
-            )
+            return (np.concatenate(Xs), np.concatenate(ds),
+                    np.concatenate(ms), np.concatenate(cs))
 
-        train = gather(tr_idx, "train")
-        val = gather(va_idx, "val")
-        test = gather(te_idx, "test")
+        train, val, test = gather(tr_idx), gather(va_idx), gather(te_idx)
         if train is None or val is None or test is None:
             continue
         if min(len(train[1]), len(val[1]), len(test[1])) < 100:
@@ -318,70 +287,87 @@ def evaluate_candidate(config, per_pair, horizon, threshold, folds, args,
 
         model = build_model(config, train[0].shape[2])
         trainer = Trainer(model=model, config=tcfg)
-        train_loader = make_loader(*train, batch_size=tcfg.batch_size,
-                                   sampler=balanced_sampler(train[1]))
-        val_loader = make_loader(*val, batch_size=tcfg.batch_size)
-        test_loader = make_loader(*test, batch_size=tcfg.batch_size)
+        trainer.fit(
+            make_loader(*train, batch_size=tcfg.batch_size,
+                        sampler=balanced_sampler(train[1])),
+            make_loader(*val, batch_size=tcfg.batch_size),
+            save_path=str(scratch / f"wf_{spec['mode']}_{spec['horizon_bars']}_{fi}.pt"),
+        )
 
-        trainer.fit(train_loader, val_loader,
-                    save_path=str(scratch / f"wf_{horizon}_{threshold}_{fi}.pt"))
+        val_logits, val_targets = predict_logits(
+            model, make_loader(*val, batch_size=tcfg.batch_size), trainer.device)
+        temperature = fit_temperature(val_logits, val_targets)
 
-        preds, targets = predict_loader(model, test_loader, trainer.device)
-        metrics = classification_metrics(preds, targets)
+        test_logits, test_targets = predict_logits(
+            model, make_loader(*test, batch_size=tcfg.batch_size), trainer.device)
+        preds = test_logits.argmax(axis=1)
+        raw_probs = softmax(test_logits, 1.0)
+        cal_probs = softmax(test_logits, temperature)
 
-        # Baselines on the same windows
-        neutral_preds = np.full(len(targets), 2, dtype=np.int64)
-        momentum_k = np.concatenate([
+        metrics = classification_metrics(preds, test_targets)
+        metrics["temperature"] = float(temperature)
+        metrics["ece_raw"] = expected_calibration_error(raw_probs, test_targets)
+        metrics["ece_cal"] = expected_calibration_error(cal_probs, test_targets)
+        metrics["top_raw"] = top_confidence_metrics(preds, test_targets, raw_probs.max(axis=1))
+        metrics["top_cal"] = top_confidence_metrics(preds, test_targets, cal_probs.max(axis=1))
+
+        neutral_preds = np.full(len(test_targets), 2, dtype=np.int64)
+        momentum_preds = np.concatenate([
             momentum_predictions(p["close"], p["end_idx"][te_idx[i]])
             for i, p in enumerate(per_pair) if len(te_idx[i]) > 0
-        ]) if len(targets) else np.array([], dtype=np.int64)
-
+        ])
         metrics["fold"] = fi
         metrics["test_start"] = str(fold["test"][0])
         metrics["test_end"] = str(fold["test"][1])
         metrics["train_samples"] = int(len(train[1]))
-        metrics["baseline_neutral"] = classification_metrics(neutral_preds, targets)
-        metrics["baseline_momentum"] = classification_metrics(momentum_k, targets)
+        metrics["baseline_neutral"] = classification_metrics(neutral_preds, test_targets)
+        metrics["baseline_momentum"] = classification_metrics(momentum_preds, test_targets)
         fold_results.append(metrics)
 
         logger.info(
-            "fold %d: F1=%.3f acc=%.3f signal_precision=%.3f coverage=%.2f "
-            "(neutral F1=%.3f momentum F1=%.3f)",
-            fi, metrics["macro_f1"], metrics["accuracy"],
-            metrics["signal_precision"], metrics["coverage"],
-            metrics["baseline_neutral"]["macro_f1"],
-            metrics["baseline_momentum"]["macro_f1"],
+            "fold %d: F1=%.3f sig_prec=%.3f cov=%.2f | ECE %.3f->%.3f | "
+            "top20 sig_prec %.3f->%.3f (T=%.2f)",
+            fi, metrics["macro_f1"], metrics["signal_precision"], metrics["coverage"],
+            metrics["ece_raw"], metrics["ece_cal"],
+            metrics["top_raw"]["top20pct"]["signal_precision"],
+            metrics["top_cal"]["top20pct"]["signal_precision"],
+            temperature,
         )
 
     if not fold_results:
-        return {"horizon_bars": horizon, "neutral_threshold": threshold,
-                "folds": [], "error": "no complete folds"}
+        return {"spec": spec, "folds": [], "error": "no complete folds"}
 
-    def agg(key):
-        vals = [r["macro_f1"] if key == "macro_f1" else r[key] for r in fold_results]
-        return {"mean": float(np.mean(vals)), "std": float(np.std(vals)), "n": len(vals)}
+    def mean(key):
+        return float(np.mean([r[key] for r in fold_results]))
+
+    def mean_std(key):
+        vals = [r[key] for r in fold_results]
+        return {"mean": float(np.mean(vals)), "std": float(np.std(vals))}
 
     aggregate = {
-        "macro_f1": agg("macro_f1"),
-        "accuracy": agg("accuracy"),
-        "signal_precision": agg("signal_precision"),
-        "coverage": agg("coverage"),
-        "baseline_neutral_f1": {
-            "mean": float(np.mean([r["baseline_neutral"]["macro_f1"] for r in fold_results])),
-        },
-        "baseline_momentum_f1": {
-            "mean": float(np.mean([r["baseline_momentum"]["macro_f1"] for r in fold_results])),
-        },
-        "baseline_momentum_signal_precision": {
-            "mean": float(np.mean([r["baseline_momentum"]["signal_precision"] for r in fold_results])),
-        },
+        "macro_f1": mean_std("macro_f1"),
+        "accuracy": mean_std("accuracy"),
+        "signal_precision": mean_std("signal_precision"),
+        "coverage": {"mean": mean("coverage")},
+        "temperature": {"mean": mean("temperature")},
+        "ece_raw": {"mean": mean("ece_raw")},
+        "ece_cal": {"mean": mean("ece_cal")},
+        "top20_signal_precision_raw": {
+            "mean": float(np.mean([r["top_raw"]["top20pct"]["signal_precision"] for r in fold_results]))},
+        "top20_signal_precision_cal": {
+            "mean": float(np.mean([r["top_cal"]["top20pct"]["signal_precision"] for r in fold_results]))},
+        "top10_signal_precision_cal": {
+            "mean": float(np.mean([r["top_cal"]["top10pct"]["signal_precision"] for r in fold_results]))},
+        "top30_signal_precision_cal": {
+            "mean": float(np.mean([r["top_cal"]["top30pct"]["signal_precision"] for r in fold_results]))},
+        "baseline_neutral_f1": {"mean": float(np.mean(
+            [r["baseline_neutral"]["macro_f1"] for r in fold_results]))},
+        "baseline_momentum_f1": {"mean": float(np.mean(
+            [r["baseline_momentum"]["macro_f1"] for r in fold_results]))},
+        "baseline_momentum_signal_precision": {"mean": float(np.mean(
+            [r["baseline_momentum"]["signal_precision"] for r in fold_results]))},
     }
-    return {
-        "horizon_bars": horizon,
-        "neutral_threshold": threshold,
-        "folds": fold_results,
-        "aggregate": aggregate,
-    }
+    return {"spec": spec, "folds": fold_results, "aggregate": aggregate}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -389,10 +375,10 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO,
                         format="%(levelname)s %(name)s: %(message)s", force=True)
 
-    parser = argparse.ArgumentParser(description="Walk-forward + signal precision")
+    parser = argparse.ArgumentParser(description="Walk-forward + calibration")
     parser.add_argument("--pairs", nargs="+", default=None)
-    parser.add_argument("--candidate", nargs=2, type=float, action="append",
-                        default=None, metavar=("HORIZON", "THRESHOLD"))
+    parser.add_argument("--label-spec", action="append", default=None,
+                        help="return:H:T or triple:TP:SL:H (repeatable)")
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--stride", type=int, default=2)
     parser.add_argument("--train-days", type=float, default=45)
@@ -407,10 +393,9 @@ def main(argv: list[str] | None = None) -> int:
     timeframes = config.feature_timeframes()
     args.input_window = int(config.model.get("input_window", 30))
     args.stride = max(1, args.stride)
-
-    candidates = ([(int(h), float(t)) for h, t in args.candidate]
-                  if args.candidate
-                  else [(24, 0.005), (6, 0.002), (12, 0.008)])
+    specs = ([parse_label_spec(s) for s in args.label_spec]
+             if args.label_spec else [parse_label_spec("return:6:0.002"),
+                                     parse_label_spec("triple:0.005:0.003:12")])
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -419,57 +404,54 @@ def main(argv: list[str] | None = None) -> int:
 
     started = datetime.now(timezone.utc)
     per_pair = load_windows(config, pairs, timeframes, args.input_window, args.stride)
-
     t_min = min(p["end_ts"].min() for p in per_pair)
     t_max = max(p["end_ts"].max() for p in per_pair)
     folds = make_folds(t_min, t_max, args.train_days, args.val_days,
                        args.test_days, args.step_days)
-    logger.info("data %s -> %s | %d folds", t_min, t_max, len(folds))
+    logger.info("data %s -> %s | %d folds | %d specs", t_min, t_max, len(folds), len(specs))
     if not folds:
-        raise SystemExit("no complete folds — reduce train/val/test days")
+        raise SystemExit("no complete folds")
 
     results = []
-    for horizon, threshold in candidates:
-        logger.info("=== candidate H=%d T=%.4f ===", horizon, threshold)
-        results.append(evaluate_candidate(
-            config, per_pair, horizon, threshold, folds, args, scratch,
-        ))
+    for spec in specs:
+        logger.info("=== spec %s ===", spec)
+        results.append(evaluate_spec(config, per_pair, spec, folds, args, scratch))
 
     report = {
         "generated_at": started.isoformat(),
         "pairs": pairs,
         "timeframes": timeframes,
-        "windows": int(sum(len(p["windows"]) for p in per_pair)),
         "features": int(per_pair[0]["windows"].shape[2]),
+        "windows": int(sum(len(p["windows"]) for p in per_pair)),
         "input_window": args.input_window,
         "stride": args.stride,
         "epochs": args.epochs,
-        "fold_config": {
-            "train_days": args.train_days, "val_days": args.val_days,
-            "test_days": args.test_days, "step_days": args.step_days,
-        },
+        "fold_config": {"train_days": args.train_days, "val_days": args.val_days,
+                        "test_days": args.test_days, "step_days": args.step_days},
         "folds": [{"train": [str(f["train"][0]), str(f["train"][1])],
                    "val": [str(f["val"][0]), str(f["val"][1])],
                    "test": [str(f["test"][0]), str(f["test"][1])]} for f in folds],
-        "candidates": results,
+        "results": results,
     }
     out.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    print("\nWALK-FORWARD (mean +/- std across folds, test windows)")
-    print(f"{'H':>3} {'T':>6} {'F1':>12} {'signal_prec':>12} {'coverage':>10} "
-          f"{'momF1':>8} {'neutralF1':>10}")
+    print("\nWALK-FORWARD (mean across folds)")
+    print(f"{'SPEC':<24} {'F1':>6} {'SigPrec':>8} {'Cov':>5} {'ECEraw':>7} "
+          f"{'ECEcal':>7} {'Top20raw':>9} {'Top20cal':>9} {'Top10cal':>9}")
     for r in results:
         a = r.get("aggregate")
         if not a:
-            print(f"{r['horizon_bars']:>3} {r['neutral_threshold']:>6.4f} "
-                  f"{'no complete folds':>12}")
+            print(f"{str(r['spec']):<24} no complete folds")
             continue
-        print(f"{r['horizon_bars']:>3} {r['neutral_threshold']:>6.4f} "
-              f"{a['macro_f1']['mean']:>6.3f}+/-{a['macro_f1']['std']:.3f} "
-              f"{a['signal_precision']['mean']:>6.3f}+/-{a['signal_precision']['std']:.3f} "
-              f"{a['coverage']['mean']:>9.2f} "
-              f"{a['baseline_momentum_f1']['mean']:>8.3f} "
-              f"{a['baseline_neutral_f1']['mean']:>10.3f}")
+        print(f"{str(r['spec']):<24} "
+              f"{a['macro_f1']['mean']:>6.3f} "
+              f"{a['signal_precision']['mean']:>8.3f} "
+              f"{a['coverage']['mean']:>5.2f} "
+              f"{a['ece_raw']['mean']:>7.3f} "
+              f"{a['ece_cal']['mean']:>7.3f} "
+              f"{a['top20_signal_precision_raw']['mean']:>9.3f} "
+              f"{a['top20_signal_precision_cal']['mean']:>9.3f} "
+              f"{a['top10_signal_precision_cal']['mean']:>9.3f}")
     print(f"\nreport: {out}")
     return 0
 

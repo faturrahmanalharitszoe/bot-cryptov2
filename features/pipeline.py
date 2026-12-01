@@ -65,6 +65,11 @@ class FeaturePipeline:
         labels_cfg = _cfg.model.get("labels", {}) if hasattr(_cfg, "model") else {}
         self.label_horizon: int = int(labels_cfg.get("horizon_bars", 12))
         self.label_threshold: float = float(labels_cfg.get("neutral_threshold", 0.008))
+        self.label_mode: str = str(labels_cfg.get("mode", "return"))
+        triple_cfg = labels_cfg.get("triple", {}) or {}
+        self.triple_take_profit: float = float(triple_cfg.get("take_profit", 0.005))
+        self.triple_stop_loss: float = float(triple_cfg.get("stop_loss", 0.003))
+        self.triple_horizon: int = int(triple_cfg.get("horizon_bars", self.label_horizon))
 
         self.technical = TechnicalFeatures()
         self.sentiment = SentimentFeatures(self.sqlite)
@@ -243,43 +248,37 @@ class FeaturePipeline:
         if features.empty:
             return pd.DataFrame(), pd.Series(), pd.Series(), pd.Series()
 
-        # Create labels from future price movement
-        close = features["close"]
-        future_return = close.shift(-horizon) / close - 1
+        # Create labels (mode: return | triple) — features/labels.py is the
+        # single source of truth for training and experiments.
+        from features.labels import make_labels
 
-        # Direction labels aligned with ensemble.py constants:
-        #   DIRECTION_LONG    = 0  (future_return > +neutral_threshold)
-        #   DIRECTION_SHORT   = 1  (future_return < -neutral_threshold)
-        #   DIRECTION_NEUTRAL = 2  (|future_return| <= neutral_threshold)
-        # Horizon & threshold from config.yaml (model.labels) — jangan hardcode.
-        direction = pd.Series(2, index=features.index)           # Neutral default
-        direction[future_return > threshold] = 0                 # Long
-        direction[future_return < -threshold] = 1                # Short
-        direction = direction.fillna(2).astype(int)
+        close = features["close"].to_numpy(dtype=np.float64)
+        high = features["high"].to_numpy(dtype=np.float64)
+        low = features["low"].to_numpy(dtype=np.float64)
 
-        # Magnitude (regression target): absolute percentage move
-        magnitude = future_return.abs().fillna(0.0)
-        magnitude = magnitude.replace([np.inf, -np.inf], 0.0)
-
-        # Confidence proxy: based on volatility and trend clarity
-        # Higher when trend is clear and volatility is manageable
-        if "adx" in features.columns:
-            trend_clarity = features["adx"] / 100
+        if self.label_mode == "triple":
+            tail = self.triple_horizon if prediction_horizon is None else horizon
+            direction_np, magnitude_np, confidence_np = make_labels(
+                close, high, low, "triple", tail,
+                take_profit=self.triple_take_profit,
+                stop_loss=self.triple_stop_loss,
+            )
         else:
-            trend_clarity = pd.Series(0.5, index=features.index)
+            tail = horizon
+            direction_np, magnitude_np, confidence_np = make_labels(
+                close, high, low, "return", tail,
+                threshold=threshold,
+            )
 
-        if "hist_vol_20" in features.columns:
-            vol_factor = 1 - features["hist_vol_20"].clip(0, 1)
-        else:
-            vol_factor = pd.Series(0.5, index=features.index)
+        direction = pd.Series(direction_np, index=features.index)
+        magnitude = pd.Series(magnitude_np, index=features.index)
+        confidence = pd.Series(confidence_np, index=features.index)
 
-        confidence = (trend_clarity * 0.5 + vol_factor * 0.5).clip(0, 1).fillna(0.5)
-
-        # Remove last `horizon` rows (no future data for labels)
-        features = features.iloc[:-horizon]
-        direction = direction.iloc[:-horizon]
-        magnitude = magnitude.iloc[:-horizon]
-        confidence = confidence.iloc[:-horizon]
+        # Remove last `tail` rows (no future data for labels)
+        features = features.iloc[:-tail]
+        direction = direction.iloc[:-tail]
+        magnitude = magnitude.iloc[:-tail]
+        confidence = confidence.iloc[:-tail]
 
         # Drop unscaled raw features so the model only sees normalized inputs
         # (same selection Predictor uses at inference).
