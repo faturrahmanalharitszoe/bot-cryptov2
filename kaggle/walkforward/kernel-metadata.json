@@ -1,0 +1,13 @@
+{
+  "id": "faturahmanalul/walkforward-eval",
+  "title": "walkforward-eval",
+  "code_file": "run_walkforward.py",
+  "language": "python",
+  "kernel_type": "script",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_internet": false,
+  "dataset_sources": ["faturahmanalul/bot-cryptov2-bundle"],
+  "competition_sources": [],
+  "kernel_sources": []
+}
