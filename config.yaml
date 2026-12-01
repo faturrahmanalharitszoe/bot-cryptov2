@@ -35,7 +35,7 @@ model:
   # Definisi label — SATU sumber kebenaran untuk training, backtest, dan evaluasi.
   # Dipakai features/pipeline.py::compute_for_training. Jangan hardcode di kode.
   labels:
-    mode: return             # return | triple
+    mode: triple             # return | triple
     horizon_bars: 6          # 6 × 5m = 30 menit (pemenang walk-forward)
     neutral_threshold: 0.002 # |future_return| ≤ 0.2% → Neutral (mode return)
     # Triple-barrier (mode triple): first barrier hit within horizon decides.
