@@ -158,7 +158,8 @@ scrapers/ ──▶ data/ (parquet + sqlite) ──▶ features/pipeline.py ─�
 - **VPS 1 core**: bot saja (`--mode signal`, lalu `testnet`). Wajib
   `runtime.torch_threads: 1`, `signal.check_interval_sec: 900`, pair dibatasi
   3, dashboard dimatikan. `--mode train` diblokir (`allow_local_training:
-  false`) — jangan training/backtest penuh di VPS.
+  false`) — jangan training/backtest penuh di VPS. Install pakai
+  `requirements-vps-runtime.txt` + torch CPU wheel (bukan `requirements-vps.txt`).
 - **Test dulu**: setiap ubah modul, jalankan test terkait sebelum lanjut.
   Minimum untuk area eksekusi:
   `pytest tests/test_risk_manager.py tests/test_position_tracker.py -v`.

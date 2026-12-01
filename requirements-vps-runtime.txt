@@ -1,0 +1,28 @@
+# Runtime-only dependencies untuk VPS bot (Python 3.9, 1 core, disk 20 GB).
+# torch TIDAK ada di file ini — install CPU wheel terpisah supaya tidak
+# menarik wheel CUDA (~2-3 GB):
+#   pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+#
+# Tidak termasuk: streamlit (dashboard), pytest (dev), matplotlib/plotly.
+# Kalau butuh dashboard di VPS, install streamlit terpisah.
+
+ccxt>=4.0.0
+yfinance>=0.2.40
+
+pandas>=2.0.0,<2.3
+numpy>=1.24.0,<2.0.0
+pyarrow==14.0.2
+
+ta>=0.11.0
+
+apscheduler>=3.10.0
+
+pyyaml>=6.0
+python-dotenv>=1.0.0
+
+aiohttp>=3.9.0
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+feedparser>=6.0.0
+
+rich>=13.0.0

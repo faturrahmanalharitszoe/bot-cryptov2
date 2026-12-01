@@ -240,11 +240,12 @@ venv\Scripts\activate        # Windows
 
 # Dev / lokal:
 pip install -r requirements.txt
-# VPS Python 3.9 (tanpa compile dari source):
-# pip install -r requirements-vps.txt
 
-# PyTorch CPU-only (opsional, tanpa GPU):
-# pip install torch --index-url https://download.pytorch.org/whl/cpu
+# VPS Python 3.9 (runtime bot saja, 1 core, hemat disk <2.5 GB):
+# pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+# pip install --no-cache-dir -r requirements-vps-runtime.txt
+# Detail & alur checkpoint: plans/deployment.md
+# (JANGAN pakai requirements-vps.txt di VPS — memuat streamlit/pytest)
 ```
 
 ### 2. Configure Environment
@@ -277,6 +278,10 @@ gap, span lookback, duplikat, dan bar tidak valid; exit code 1 kalau gate gagal.
 ```bash
 python main.py --mode train
 ```
+
+> Di VPS 1 core, training **diblokir** (`runtime.allow_local_training: false`).
+> Latih di Kaggle GPU (`python kaggle/build_bundle.py --run`), lalu salin
+> checkpoint ke `models/saved/` — lihat [`plans/deployment.md`](plans/deployment.md).
 
 ### 6. Run Backtest
 

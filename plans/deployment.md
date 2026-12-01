@@ -13,6 +13,59 @@ menjalankan bot: scrape ringan, inference, log sinyal, dan Telegram.
 | **VPS 1 core** | Bot runtime | `python main.py --mode signal` (lalu testnet), Streamlit opsional |
 | **Lokal/dev** | Coding & tes | `pytest`, backtest kecil, smoke test |
 
+## Instalasi di VPS (disk 20 GB)
+
+Estimasi setelah install (venv, tanpa cache pip):
+
+| Komponen | Ukuran |
+|---|---|
+| Python 3.9 + venv | ~50 MB |
+| torch CPU + deps | ~1.0–1.5 GB |
+| pandas / numpy / pyarrow | ~300–500 MB |
+| ccxt + scraper deps | ~150–250 MB |
+| kode + data parquet | ~100–200 MB |
+| **Total** | **~2–2.5 GB** |
+
+20 GB aman. Yang membuat bengkak adalah **torch CUDA dari PyPI** (~2–3 GB)
+dan **pip cache** — hindari keduanya. VPS hanya butuh torch CPU.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3.9 python3.9-venv git
+
+cd /opt
+git clone https://github.com/faturrahmanalharitszoe/bot-cryptov2.git
+cd bot-cryptov2
+python3.9 -m venv venv
+source venv/bin/activate
+python -m pip install --upgrade pip
+
+# 1) torch CPU-only DULU (jangan dari PyPI biasa — itu menarik CUDA)
+pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu
+
+# 2) runtime deps saja (tanpa streamlit/pytest/torch)
+pip install --no-cache-dir -r requirements-vps-runtime.txt
+
+# kalau resolver memilih torch yang tidak mendukung py3.9:
+# pip install --no-cache-dir "torch==2.4.1" --index-url https://download.pytorch.org/whl/cpu
+
+# opsional: buang cache pip
+pip cache purge
+```
+
+Verifikasi:
+
+```bash
+python -c "import torch; print(torch.__version__, torch.cuda.is_available())"
+# harus berakhiran +cpu dan False
+df -h
+du -sh venv
+```
+
+**Jangan** install `requirements-vps.txt` (memuat streamlit/pytest) atau
+`requirements.txt` (dev) di VPS 1 core. Kalau butuh dashboard, install
+`streamlit` terpisah dan jalankan manual.
+
 ## Aturan runtime VPS
 
 - `runtime.torch_threads: 1` — inference tidak memakai lebih dari 1 thread.
