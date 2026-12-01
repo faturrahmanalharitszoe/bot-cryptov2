@@ -492,6 +492,14 @@ def run_live(config: Config, logger, mode: str = "testnet") -> None:
 
     orch = LiveOrchestrator(config, mode=mode)
 
+    # Signal mode without a checkpoint would silently produce no signals.
+    if mode == "signal" and orch.predictor is None:
+        logger.error(
+            "Tidak ada checkpoint di models/saved/. Salin ensemble_best.pt hasil "
+            "training Kaggle/lokal ke models/saved/ sebelum menjalankan --mode signal."
+        )
+        sys.exit(1)
+
     # Graceful shutdown
     def shutdown_handler(signum, frame):
         logger.info("Shutdown signal received. Stopping orchestrator...")

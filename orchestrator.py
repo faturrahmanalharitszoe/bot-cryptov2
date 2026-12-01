@@ -13,6 +13,7 @@ Manages:
 from __future__ import annotations
 
 import logging
+import os
 import time
 from datetime import datetime
 from typing import Any
@@ -107,10 +108,14 @@ class LiveOrchestrator:
         # Notifications — signal mode sends Telegram alerts instead of orders
         from monitoring.notifier import TelegramNotifier
         tg_cfg = config.monitoring.get("telegram", {}) or {}
+        # Empty config values fall back to .env (load_dotenv already ran).
+        tg_token = tg_cfg.get("bot_token") or os.getenv("TELEGRAM_BOT_TOKEN", "")
+        tg_chat = tg_cfg.get("chat_id") or os.getenv("TELEGRAM_CHAT_ID", "")
+        tg_enabled = bool(tg_cfg.get("enabled", False)) or bool(tg_token and tg_chat)
         self.notifier = TelegramNotifier(
-            bot_token=tg_cfg.get("bot_token", ""),
-            chat_id=tg_cfg.get("chat_id", ""),
-            enabled=bool(tg_cfg.get("enabled", False)),
+            bot_token=tg_token,
+            chat_id=tg_chat,
+            enabled=tg_enabled,
         )
         self.notify_min_prob = float(config.signal.get("notify_min_prob", 0.60))
 

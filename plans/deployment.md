@@ -99,6 +99,46 @@ pm2 restart bot-crypto        # atau systemctl restart bot-crypto
 Verifikasi setelah copy: model harus punya `in_features=245` (245 fitur
 `_norm`). Log startup akan menampilkan `Loaded model ... (input_window=30)`.
 
+### Tanpa Kaggle: salin checkpoint dari mesin lokal
+
+Kalau checkpoint sudah ada di laptop (mis. hasil training lokal), cukup
+`scp`. Di **Windows PowerShell**:
+
+```powershell
+scp "C:\Personal Project\bot-cryptov2\models\saved\ensemble_best.pt" `
+    root@<IP-VPS>:/home/bot-cryptov2/models/saved/
+```
+
+Di VPS (pastikan folder ada):
+
+```bash
+mkdir -p models/saved
+ls -lh models/saved/ensemble_best.pt
+
+# verifikasi kompatibilitas (harus in_features=245)
+python -c "from models.ensemble import EnsembleModel; m,_=EnsembleModel.load('models/saved/ensemble_best.pt'); print('in_features', m.in_features)"
+```
+
+`models/saved/` sengaja di-gitignore — checkpoint tidak pernah ikut git,
+jadi harus disalin manual.
+
+## Environment (.env) di VPS
+
+Telegram dibaca dari `config.yaml` **atau** `.env` (fallback). Minimal:
+
+```bash
+cd /home/bot-cryptov2
+cp .env.example .env
+nano .env
+# isi:
+#   TELEGRAM_BOT_TOKEN=123456:ABC...
+#   TELEGRAM_CHAT_ID=123456789
+chmod 600 .env
+```
+
+`monitoring.telegram.enabled` boleh tetap `false` — notifier otomatis aktif
+jika token dan chat_id tersedia.
+
 ## PM2 di VPS (contoh)
 
 ```javascript
@@ -121,8 +161,8 @@ Hentikan dashboard (`bot-dashboard`) di VPS 1 core, atau jalankan dengan
 
 ## Checklist go-live sinyal (bukan order)
 
-- [ ] Checkpoint hasil Kaggle sudah di VPS (`in_features=245`)
-- [ ] `monitoring.telegram.enabled: true` + token/chat_id valid
+- [ ] Checkpoint hasil Kaggle/lokal sudah di VPS (`in_features=245`)
+- [ ] `.env` berisi `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (chmod 600)
 - [ ] `signal.notify_min_prob` sesuai selera (0.60 default; 0.45 untuk uji)
 - [ ] `runtime.allow_local_training: false`, `torch_threads: 1`
 - [ ] `signal.check_interval_sec: 900`, pairs dibatasi 3
