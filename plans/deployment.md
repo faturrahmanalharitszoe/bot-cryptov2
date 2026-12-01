@@ -139,24 +139,64 @@ chmod 600 .env
 `monitoring.telegram.enabled` boleh tetap `false` — notifier otomatis aktif
 jika token dan chat_id tersedia.
 
-## PM2 di VPS (contoh)
+## Headless di VPS (PM2 atau systemd)
 
-```javascript
-{
-  name: "bot-crypto",
-  script: "/usr/local/bin/python3",
-  args: "main.py --mode signal",
-  interpreter: "none",
-  autorestart: true,
-  max_memory_restart: "1G",
-  out_file: "./logs/pm2-bot-out.log",
-  error_file: "./logs/pm2-bot-error.log",
-  merge_logs: true,
-  time: true
-}
+`ecosystem.config.js` sudah disetel untuk VPS 1 core: `cwd`
+`/home/bot-cryptov2`, python dari `venv`, argumen
+`--mode signal --pairs BTC/USDT ETH/USDT SOL/USDT`, `OMP/MKL_NUM_THREADS=1`,
+`max_memory_restart: 800M`, dan dashboard tidak dijalankan.
+
+### Opsi A — PM2
+
+```bash
+cd /home/bot-cryptov2
+git pull origin master
+npm install -g pm2        # sekali saja
+pm2 start ecosystem.config.js --only bot-crypto
+pm2 save
+pm2 startup               # jalankan perintah sudo yang dicetak
+
+pm2 status
+pm2 logs bot-crypto --lines 50
 ```
 
-Hentikan dashboard (`bot-dashboard`) di VPS 1 core, atau jalankan dengan
+Setelah `git pull` berikutnya: `pm2 restart bot-crypto`.
+
+### Opsi B — systemd (tanpa Node)
+
+Buat `/etc/systemd/system/bot-crypto.service`:
+
+```ini
+[Unit]
+Description=bot-cryptov2 (signal mode)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/bot-cryptov2
+Environment=PYTHONUNBUFFERED=1
+Environment=OMP_NUM_THREADS=1
+Environment=MKL_NUM_THREADS=1
+ExecStart=/home/bot-cryptov2/venv/bin/python main.py --mode signal --pairs BTC/USDT ETH/USDT SOL/USDT
+Restart=always
+RestartSec=10
+KillSignal=SIGINT
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now bot-crypto
+systemctl status bot-crypto
+journalctl -u bot-crypto -f
+```
+
+**Jangan jalankan PM2 dan systemd bersamaan** — satu proses saja. Hentikan
+dashboard (`bot-dashboard`) di VPS 1 core; jalankan manual dengan
 `nice -n 19` hanya saat dibutuhkan.
 
 ## Checklist go-live sinyal (bukan order)
