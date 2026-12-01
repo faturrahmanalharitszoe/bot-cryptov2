@@ -26,21 +26,21 @@ selanjutnya ada di [`plans/roadmap.md`](plans/roadmap.md) — mulai dari sana.
 - **Kode: lengkap dan modular.** Semua modul ada dan jalan: `storage/`, `scrapers/`,
   `features/`, `models/`, `signals/`, `execution/`, `backtest/`, `monitoring/`,
   `orchestrator.py`, `main.py` (5 mode). Test suite: 6 file di `tests/`.
-- **Model: baseline v2 (2026-12-01) — belum tradable.** Test single-split
-  accuracy 0.811 / macro-F1 0.553 (checkpoint Juni: 0.204), 139 fitur
-  `_norm`. **Walk-forward (4 fold) jauh lebih rendah:** F1 terbaik 0.399,
-  **presisi sinyal 0.308** (H=6/0.2%), sementara breakeven untuk TP 0.5% /
-  SL 0.3% + fee ≈ 47%. Baseline momentum F1 0.202 / presisi 0.218. Artinya
-  model beat baseline tapi **belum punya edge untuk trading**. Detail:
-  `plans/eval/2026-12-01-label-sweep.md` dan
-  `plans/eval/2026-12-01-walk-forward.md`. Checkpoint lama dibackup:
-  `ensemble_best_2026-06-18.pt`; `train_output.txt` = run Juni (historis).
+- **Model: retrain dengan konteks 1h/4h (2026-12-01).** Fitur konteks aktif
+  (245 fitur `_norm`), label H=6 bar / 0.2%. Walk-forward 4 fold: F1 **0.565**,
+  presisi sinyal **0.496** (coverage 0.61); pembanding momentum F1 0.202 /
+  presisi 0.218, always-neutral 0.236–0.313. Masih **tipis vs breakeven
+  ~0.55** (TP 0.5% / SL 0.3% + fee + slippage) → belum tradable; next:
+  kalibrasi confidence + filter threshold, triple-barrier. Checkpoint baru
+  dilatih di GPU (kernel v7). Detail: `plans/eval/2026-12-01-walk-forward-context.md`.
+  Checkpoint lama dibackup: `ensemble_best_2026-06-18.pt`;
+  `train_output.txt` = run Juni (historis).
 - **Data: siap untuk retrain (rebuild 2026-11-30).** 6 pair likuid (BTC, ETH,
-  SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari** sebagai
-  konteks (disimpan untuk retrain Fase 2), sumber **Binance spot via DoH**
-  (USDT asli, 4h native). QA gate **24/24 PASS** (coverage & span 100%);
-  tree tunggal `data/ohlcv/`. `data/known_gaps.json` hanya relevan kalau
-  jatuh ke fallback yfinance.
+  SOL, BNB, XRP, DOGE) × 5m/15m **120 hari** + 1h/4h **365 hari**; konteks
+  1h/4h kini **aktif** di feature pipeline (`Config.feature_timeframes()`).
+  Sumber **Binance spot via DoH** (USDT asli, 4h native). QA gate
+  **24/24 PASS** (coverage & span 100%); tree tunggal `data/ohlcv/`.
+  `data/known_gaps.json` hanya relevan kalau jatuh ke fallback yfinance.
 - **Live loop: pernah jalan di testnet** (Juni 2026, selalu beberapa menit
   lalu dimatikan). `data/state.json` mencatat 74 trades dengan PnL 0.0 semua
   dan durasi rata-rata <1 detik — kemungkinan besar jejak rollback

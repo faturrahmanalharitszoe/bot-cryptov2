@@ -143,12 +143,18 @@ satu pun order dikirim.**
       presisi 0.218, neutral F1 0.236–0.313. **Gate Fase 2 BELUM lolos** —
       presisi masih di bawah breakeven (~47% untuk TP 0.5% / SL 0.3% +
       fee). Detail: `plans/eval/2026-12-01-walk-forward.md`.
-- [ ] **Aktifkan fitur konteks 1h/4h** (data sudah ada, belum masuk pipeline).
+- [x] **Fitur konteks 1h/4h aktif (2026-12-01):** `Config.feature_timeframes()`
+      (base + context) dipakai training/backtest/orchestrator/eksperimen →
+      139 → **245 fitur `_norm`**. Walk-forward ulang: F1 **0.565**
+      (sebelumnya 0.350–0.399), presisi sinyal **0.496** (H=6/0.2%,
+      coverage 0.61) dan 0.476 (H=24/0.5%). Masih tipis vs breakeven ~0.55
+      (dengan slippage). Detail: `plans/eval/2026-12-01-walk-forward-context.md`.
+- [ ] **Retrain final** H=6/0.2% + konteks (kernel v7) → checkpoint baru,
+      lalu ukur presisi pada threshold confidence.
 - [ ] **Triple-barrier labels** (TP/SL/horizon) supaya label selaras dengan
       cara trade dikelola.
 - [ ] **Kalibrasi confidence + filter threshold**; ukur presisi pada
       threshold, bukan rata-rata.
-- [ ] Retrain final + walk-forward ulang setelah perbaikan fitur/label.
 - [ ] Ritual evaluasi tiap retrain: walk-forward + Monte Carlo + laporan
       per-pair; simpan hasil di `plans/eval/` sebagai jejak keputusan.
 - [ ] Mode baru `python main.py --mode signal`: orchestrator jalan normal
