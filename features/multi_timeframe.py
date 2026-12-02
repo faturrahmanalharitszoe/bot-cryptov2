@@ -108,6 +108,12 @@ class MultiTimeframeFeatures:
 
             tf_features = tf_df[["timestamp"] + feature_cols].rename(columns=rename_map)
 
+            # Normalize timestamp dtype: parquet files written by different
+            # pandas versions can come back as datetime64[ms] vs [ns], which
+            # merge_asof rejects.
+            merged["timestamp"] = pd.to_datetime(merged["timestamp"]).astype("datetime64[ns]")
+            tf_features["timestamp"] = pd.to_datetime(tf_features["timestamp"]).astype("datetime64[ns]")
+
             # Forward-fill higher timeframe data to align with base
             # Use merge_asof for time-based alignment
             merged = pd.merge_asof(

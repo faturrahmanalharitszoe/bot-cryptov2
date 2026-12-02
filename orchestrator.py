@@ -501,13 +501,16 @@ class LiveOrchestrator:
             name="Scrape Orderbook",
             **job_kwargs,
         )
-        self.scheduler.add_job(
-            self._job_scrape_sentiment,
-            IntervalTrigger(seconds=sentiment_interval),
-            id="scrape_sentiment",
-            name="Scrape Sentiment",
-            **job_kwargs,
-        )
+        if self.config.scraping.get("sentiment", {}).get("enabled", True):
+            self.scheduler.add_job(
+                self._job_scrape_sentiment,
+                IntervalTrigger(seconds=sentiment_interval),
+                id="scrape_sentiment",
+                name="Scrape Sentiment",
+                **job_kwargs,
+            )
+        else:
+            logger.info("Sentiment scraping disabled (scraping.sentiment.enabled=false)")
         self.scheduler.add_job(
             self._job_generate_signals,
             IntervalTrigger(seconds=signal_interval),

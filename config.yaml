@@ -157,6 +157,8 @@ scraping:
     depth: 20              # levels
     update_interval_sec: 60
   sentiment:
+    enabled: false          # Reddit 403 di VPS; CryptoPanic butuh API key.
+                            # Fitur sentiment tetap ada dari DB yang tersimpan.
     sources:
       - cryptopanic
       - reddit

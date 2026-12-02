@@ -75,12 +75,12 @@ class ParquetStore:
             raise ValueError("DataFrame must have a 'timestamp' column")
         
         df = df.copy()
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        df["timestamp"] = pd.to_datetime(df["timestamp"]).astype("datetime64[ns]")
         df = df.sort_values("timestamp").reset_index(drop=True)
         
         if append and path.exists():
             existing = pd.read_parquet(path)
-            existing["timestamp"] = pd.to_datetime(existing["timestamp"])
+            existing["timestamp"] = pd.to_datetime(existing["timestamp"]).astype("datetime64[ns]")
             
             # Merge and deduplicate
             combined = pd.concat([existing, df], ignore_index=True)
@@ -121,7 +121,7 @@ class ParquetStore:
             return None
         
         df = pd.read_parquet(path, engine="pyarrow")
-        df["timestamp"] = pd.to_datetime(df["timestamp"])
+        df["timestamp"] = pd.to_datetime(df["timestamp"]).astype("datetime64[ns]")
         
         # Apply filters
         if start:
@@ -158,13 +158,13 @@ class ParquetStore:
         
         df = df.copy()
         if "timestamp" in df.columns:
-            df["timestamp"] = pd.to_datetime(df["timestamp"])
+            df["timestamp"] = pd.to_datetime(df["timestamp"]).astype("datetime64[ns]")
             df = df.sort_values("timestamp").reset_index(drop=True)
         
         if append and path.exists():
             existing = pd.read_parquet(path)
             if "timestamp" in existing.columns:
-                existing["timestamp"] = pd.to_datetime(existing["timestamp"])
+                existing["timestamp"] = pd.to_datetime(existing["timestamp"]).astype("datetime64[ns]")
                 combined = pd.concat([existing, df], ignore_index=True)
                 combined = combined.drop_duplicates(subset=["timestamp"], keep="last")
                 combined = combined.sort_values("timestamp").reset_index(drop=True)
@@ -189,7 +189,7 @@ class ParquetStore:
         
         df = pd.read_parquet(path, engine="pyarrow")
         if "timestamp" in df.columns:
-            df["timestamp"] = pd.to_datetime(df["timestamp"])
+            df["timestamp"] = pd.to_datetime(df["timestamp"]).astype("datetime64[ns]")
             if start:
                 df = df[df["timestamp"] >= pd.to_datetime(start)]
             if end:
@@ -216,7 +216,7 @@ class ParquetStore:
         
         df = df.copy()
         if "timestamp" in df.columns:
-            df["timestamp"] = pd.to_datetime(df["timestamp"])
+            df["timestamp"] = pd.to_datetime(df["timestamp"]).astype("datetime64[ns]")
         
         df.to_parquet(path, engine="pyarrow", compression="snappy", index=False)
         logger.debug(f"Saved {len(df)} feature rows for {symbol} {timeframe}")

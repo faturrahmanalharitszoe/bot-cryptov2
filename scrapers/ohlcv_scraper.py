@@ -463,7 +463,10 @@ class OHLCVScraper(BaseScraper):
                 raise
 
         if not all_candles:
-            logger.warning("No candles returned for %s %s", symbol, timeframe)
+            logger.info(
+                "No new candles for %s %s (upstream has no data after %s)",
+                symbol, timeframe, since.isoformat(),
+            )
             return pd.DataFrame(columns=["timestamp", "open", "high", "low", "close", "volume"])
 
         df = pd.DataFrame(
