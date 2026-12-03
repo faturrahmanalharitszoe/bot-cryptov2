@@ -247,15 +247,18 @@ class LiveOrchestrator:
 
                 logger.info("Signal: %s", signal)
 
+                # Send the signal alert in every mode (max-prob filtered), so
+                # a testnet/live run also produces the same Telegram signal feed.
+                if max_prob >= self.notify_min_prob:
+                    self._notify_signal(signal, prediction)
+                else:
+                    logger.debug(
+                        "Signal %s not notified: max_prob %.3f < %.2f",
+                        symbol, max_prob, self.notify_min_prob,
+                    )
+
                 if self.mode == "signal":
-                    # Signal-only: alert via Telegram, never place orders.
-                    if max_prob >= self.notify_min_prob:
-                        self._notify_signal(signal, prediction)
-                    else:
-                        logger.debug(
-                            "Signal %s skipped: max_prob %.3f < %.2f",
-                            symbol, max_prob, self.notify_min_prob,
-                        )
+                    # Signal-only: never place orders.
                     continue
 
                 # Risk check
